@@ -1,0 +1,57 @@
+"""FastAPI dependencies: the DB session, services and the current user."""
+
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import decode_access_token
+from app.db.session import get_session
+from app.models import User
+from app.repositories.movie import MovieRepository
+from app.repositories.user import UserRepository
+from app.repositories.user_movie import UserMovieRepository
+from app.services.auth import AuthService
+from app.services.movie import MovieService
+from app.services.user_movie import UserMovieService
+
+# scope="function": commit runs BEFORE the response is sent, so a failed commit becomes a 500.
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+
+
+def get_auth_service(session: SessionDep) -> AuthService:
+    return AuthService(UserRepository(session))
+
+
+def get_movie_service(session: SessionDep) -> MovieService:
+    return MovieService(MovieRepository(session))
+
+
+def get_user_movie_service(session: SessionDep) -> UserMovieService:
+    return UserMovieService(UserMovieRepository(session), MovieRepository(session))
+
+
+async def get_current_user(
+    session: SessionDep, token: Annotated[str, Depends(oauth2_scheme)]
+) -> User:
+    credentials_error = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    user_id = decode_access_token(token)
+    if user_id is None or not user_id.isdigit():
+        raise credentials_error
+    user = await UserRepository(session).get(int(user_id))
+    if user is None or not user.is_active:
+        raise credentials_error
+    return user
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+MovieServiceDep = Annotated[MovieService, Depends(get_movie_service)]
+UserMovieServiceDep = Annotated[UserMovieService, Depends(get_user_movie_service)]
+CurrentUser = Annotated[User, Depends(get_current_user)]

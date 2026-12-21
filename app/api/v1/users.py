@@ -2,10 +2,10 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from app.api.deps import CurrentUser, UserMovieServiceDep
+from app.api.deps import AuthServiceDep, CurrentUser, UserMovieServiceDep
 from app.models import WatchStatus
 from app.schemas.common import Page
-from app.schemas.user import UserRead
+from app.schemas.user import PasswordChange, UserRead, UserUpdate
 from app.schemas.user_movie import UserMovieRead, UserMovieUpsert
 
 router = APIRouter(prefix="/users/me", tags=["me"])
@@ -14,6 +14,16 @@ router = APIRouter(prefix="/users/me", tags=["me"])
 @router.get("", response_model=UserRead)
 async def read_me(user: CurrentUser) -> UserRead:
     return UserRead.model_validate(user)
+
+
+@router.put("", response_model=UserRead)
+async def update_me(data: UserUpdate, user: CurrentUser, service: AuthServiceDep) -> UserRead:
+    return UserRead.model_validate(await service.update(user, data))
+
+
+@router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password(data: PasswordChange, user: CurrentUser, service: AuthServiceDep) -> None:
+    await service.change_password(user, data)
 
 
 @router.get("/movies", response_model=Page[UserMovieRead])

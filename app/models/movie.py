@@ -1,3 +1,5 @@
+from datetime import date
+
 from sqlalchemy import String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -5,7 +7,7 @@ from app.db.base import Base, TimestampMixin
 
 
 class Movie(TimestampMixin, Base):
-    """A movie in the shared catalog. Later it can be filled from TMDB (tmdb_id)."""
+    """A movie in the shared catalog, usually loaded from TMDB (then it has a tmdb_id)."""
 
     __tablename__ = "movies"
 
@@ -16,3 +18,9 @@ class Movie(TimestampMixin, Base):
     release_year: Mapped[int | None]
     overview: Mapped[str | None] = mapped_column(Text)
     poster_url: Mapped[str | None] = mapped_column(String(500))
+    backdrop_url: Mapped[str | None] = mapped_column(String(500))
+    release_date: Mapped[date | None]
+    popularity: Mapped[float | None]
+    tmdb_rating: Mapped[float | None]
+    tmdb_votes: Mapped[int | None]
+    is_animation: Mapped[bool | None]  # None: unknown, shown among films

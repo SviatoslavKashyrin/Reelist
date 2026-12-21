@@ -2,10 +2,11 @@ import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-import app.models  # noqa: F401
+from app.api.deps import get_tmdb_client
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
@@ -42,7 +43,7 @@ async def _clean_tables() -> AsyncIterator[None]:
 
 
 @pytest.fixture
-async def client() -> AsyncIterator[AsyncClient]:
+def app() -> FastAPI:
     async def override_get_session() -> AsyncIterator[AsyncSession]:
         async with TestSessionFactory() as session:
             try:
@@ -54,6 +55,12 @@ async def client() -> AsyncIterator[AsyncClient]:
 
     app = create_app()
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_tmdb_client] = lambda: None  # never call the real TMDB
+    return app
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 

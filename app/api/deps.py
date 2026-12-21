@@ -6,6 +6,7 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import decode_access_token
 from app.db.session import get_session
 from app.models import User
@@ -14,6 +15,7 @@ from app.repositories.user import UserRepository
 from app.repositories.user_movie import UserMovieRepository
 from app.services.auth import AuthService
 from app.services.movie import MovieService
+from app.services.tmdb import TmdbClient
 from app.services.user_movie import UserMovieService
 
 # scope="function": commit runs BEFORE the response is sent, so a failed commit becomes a 500.
@@ -26,8 +28,14 @@ def get_auth_service(session: SessionDep) -> AuthService:
     return AuthService(UserRepository(session))
 
 
-def get_movie_service(session: SessionDep) -> MovieService:
-    return MovieService(MovieRepository(session))
+def get_tmdb_client() -> TmdbClient | None:
+    return TmdbClient(settings.tmdb_api_key) if settings.tmdb_api_key else None
+
+
+def get_movie_service(
+    session: SessionDep, tmdb: Annotated[TmdbClient | None, Depends(get_tmdb_client)]
+) -> MovieService:
+    return MovieService(MovieRepository(session), tmdb)
 
 
 def get_user_movie_service(session: SessionDep) -> UserMovieService:

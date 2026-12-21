@@ -1,6 +1,6 @@
 # Reelist 🎬
 
-A REST API for a personal movie list: save the movies you want to watch and mark the ones you've watched (with a rating).
+A website and REST API for a personal movie list: save the movies you want to watch and mark the ones you've watched (with a rating).
 
 ## Stack
 
@@ -29,6 +29,9 @@ app/
 ├── schemas/        # Pydantic schemas (API contract)
 ├── core/           # config, security, domain errors
 ├── db/             # Base, engine, session
+├── web/            # the site: plain HTML/CSS/JS, no build step
+├── seed.py         # starter movies (no TMDB key needed)
+├── tmdb_import.py  # load movies from TMDB
 └── main.py         # create_app()
 migrations/         # Alembic migrations
 tests/
@@ -39,7 +42,7 @@ A request flows **router → service → repository → DB**. Each layer depends
 ## Data model
 
 - `users`: users
-- `movies`: the shared movie catalog (`tmdb_id` is ready for a TMDB integration)
+- `movies`: the shared movie catalog (loaded from TMDB, linked by `tmdb_id`)
 - `user_movies`: a user ↔ movie link with `status` (`want_to_watch` / `watched`), `rating` (1–10) and `watched_at`
 
 ## Quick start
@@ -51,7 +54,7 @@ cp .env.example .env
 
 # Option 1: everything in Docker
 docker compose up --build
-# → http://localhost:8000/docs
+# → http://localhost:8000 (site), http://localhost:8000/docs (API)
 
 # Option 2: DB in Docker, API locally (handy for development)
 docker compose up -d db
@@ -59,6 +62,15 @@ uv sync
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
+
+Fill the catalog from [TMDB](https://www.themoviedb.org/settings/api): put `TMDB_API_KEY` in `.env`, then run the import. Run it again any time to refresh ratings and new releases. Search also adds what it finds on TMDB.
+
+```bash
+docker compose exec api python -m app.tmdb_import   # or: uv run python -m app.tmdb_import
+docker compose exec api python -m app.seed          # no key: 30 movies without posters
+```
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Development
 
@@ -81,16 +93,19 @@ uv run alembic upgrade head
 | POST | `/api/v1/auth/register` | Register |
 | POST | `/api/v1/auth/login` | Log in → JWT |
 | GET | `/api/v1/users/me` | Current user |
+| PUT | `/api/v1/users/me` | Change username and email |
+| PUT | `/api/v1/users/me/password` | Change password |
 | GET | `/api/v1/users/me/movies?status=` | My lists |
 | PUT | `/api/v1/users/me/movies/{movie_id}` | Add / change status and rating |
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
-| GET | `/api/v1/movies?q=` | Search the catalog |
+| GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `cartoon` |
 | GET | `/api/v1/movies/{id}` | One movie |
 | POST | `/api/v1/movies` | Add a movie to the catalog |
 
 ## Roadmap
 
-- [ ] Import movies from the TMDB API (httpx + background tasks)
+- [x] Import movies from the TMDB API
+- [ ] Refresh the catalog from TMDB on a schedule
 - [ ] Redis: cache TMDB responses, rate limiting
 - [ ] Refresh tokens, logout
 - [ ] Structured logging (structlog), Sentry

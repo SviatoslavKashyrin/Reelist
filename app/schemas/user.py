@@ -1,12 +1,26 @@
 from datetime import datetime
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+Username = Annotated[str, Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")]
+Password = Annotated[str, Field(min_length=8, max_length=128)]
 
 
 class UserCreate(BaseModel):
     email: EmailStr
-    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
-    password: str = Field(min_length=8, max_length=128)
+    username: Username
+    password: Password
+
+
+class UserUpdate(BaseModel):
+    email: EmailStr
+    username: Username
+
+
+class PasswordChange(BaseModel):
+    current_password: str
+    new_password: Password
 
 
 class UserRead(BaseModel):

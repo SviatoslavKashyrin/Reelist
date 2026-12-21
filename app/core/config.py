@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
+    tmdb_api_key: str = ""  # empty: work without TMDB
+
     @model_validator(mode="after")
     def _forbid_dev_secret_in_production(self) -> Self:
         if self.environment == "production" and self.jwt_secret_key == DEV_SECRET:

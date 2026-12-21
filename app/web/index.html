@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reelist: мои фильмы</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" type="module"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="logo" href="#/">Reelist</a>
+      <form class="search" id="search" role="search">
+        <input type="search" name="q" maxlength="100" placeholder="Найти фильм" aria-label="Найти фильм" autocomplete="off">
+      </form>
+      <nav>
+        <a href="#/movies" data-nav="movies">Все фильмы</a>
+      </nav>
+      <div class="account" id="account"></div>
+    </div>
+  </header>
+
+  <main id="main" class="wrap"></main>
+
+  <footer class="wrap">
+    Данные и постеры: <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>.
+    <span lang="en">This product uses the TMDB API but is not endorsed or certified by TMDB.</span>
+  </footer>
+
+  <dialog id="movie-dialog" class="movie-dialog" aria-label="Фильм"></dialog>
+
+  <dialog id="auth-dialog" aria-labelledby="auth-title">
+    <form id="auth-form" class="form">
+      <h2 id="auth-title"></h2>
+      <label id="email-field">Email
+        <input name="email" type="email" autocomplete="email" required>
+      </label>
+      <label><span id="login-label"></span>
+        <input name="username" autocomplete="username" required>
+      </label>
+      <label>Пароль
+        <input name="password" type="password" required>
+      </label>
+      <p class="error" id="auth-error" role="alert"></p>
+      <button class="btn primary" type="submit" id="auth-submit"></button>
+      <button class="link" type="button" id="auth-switch"></button>
+      <button class="close" type="button" data-close aria-label="Закрыть">×</button>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+</body>
+</html>

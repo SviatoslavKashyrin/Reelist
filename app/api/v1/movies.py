@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query, status
 
 from app.api.deps import CurrentUser, MovieServiceDep
 from app.schemas.common import Page
-from app.schemas.movie import MovieCreate, MovieRead
+from app.schemas.movie import MovieCreate, MovieKind, MovieRead, MovieSort
 
 router = APIRouter(prefix="/movies", tags=["movies"])
 
@@ -13,10 +13,12 @@ router = APIRouter(prefix="/movies", tags=["movies"])
 async def search_movies(
     service: MovieServiceDep,
     q: Annotated[str | None, Query(max_length=100, description="Search by title")] = None,
+    sort: MovieSort = MovieSort.TITLE,
+    kind: MovieKind | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[MovieRead]:
-    return await service.search(q, limit, offset)
+    return await service.search(q, limit, offset, sort, kind)
 
 
 @router.get("/{movie_id}", response_model=MovieRead)
@@ -26,5 +28,5 @@ async def get_movie(movie_id: int, service: MovieServiceDep) -> MovieRead:
 
 @router.post("", response_model=MovieRead, status_code=status.HTTP_201_CREATED)
 async def create_movie(data: MovieCreate, _: CurrentUser, service: MovieServiceDep) -> MovieRead:
-    """Add a movie to the catalog by hand (TMDB import comes later)."""
+    """Add a movie to the catalog by hand (search adds movies from TMDB by itself)."""
     return MovieRead.model_validate(await service.create(data))

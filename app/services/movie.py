@@ -1,10 +1,11 @@
 import logging
 
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError, UnavailableError
 from app.models import Movie
 from app.repositories.movie import MovieRepository
 from app.schemas.common import Page
 from app.schemas.movie import MovieCreate, MovieKind, MovieRead, MovieSort
+from app.schemas.movie_details import MovieDetails
 from app.services.tmdb import TmdbClient, TmdbError
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,16 @@ class MovieService:
         if movie is None:
             raise NotFoundError("Movie not found")
         return movie
+
+    async def details(self, movie_id: int) -> MovieDetails:
+        """Cast, trailer and so on. Empty for a movie that was added by hand."""
+        movie = await self.get(movie_id)
+        if movie.tmdb_id is None or self.tmdb is None:
+            return MovieDetails()
+        try:
+            return await self.tmdb.get_details(movie.tmdb_id)
+        except TmdbError as exc:
+            raise UnavailableError("TMDB is unavailable") from exc
 
     async def search(
         self,

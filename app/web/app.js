@@ -297,9 +297,67 @@ function hero(movies) {
 
 const movieDialog = $("#movie-dialog");
 
+// The window has two parts: the top is redrawn when the status or rating changes,
+// the extras stay untouched, so a playing trailer is not interrupted.
 function openMovie(movie) {
+  const extras = el("div", { class: "extras" }, el("p", { class: "muted" }, "Загружаем актёров и трейлер…"));
+  movieDialog.replaceChildren(
+    el("div", { class: "close-bar" }, el("button", { class: "close", "data-close": "", "aria-label": "Закрыть" }, "×")),
+    el("div", { class: "detail" }),
+    extras,
+  );
   fillDialog(movie);
   movieDialog.showModal();
+  movieDialog.scrollTop = 0;
+  loadExtras(movie, extras);
+}
+
+movieDialog.addEventListener("close", () => movieDialog.replaceChildren()); // stops the trailer
+
+async function loadExtras(movie, extras) {
+  let details;
+  try {
+    details = await api(`/movies/${movie.id}/details`);
+  } catch {
+    const retry = el("button", { class: "link", onclick: () => loadExtras(movie, extras) }, "Повторить");
+    extras.replaceChildren(el("p", { class: "muted" }, "Не удалось загрузить актёров и трейлер. "), retry);
+    return;
+  }
+  const { genres, runtime, directors, cast, trailer_youtube_id: trailer } = details;
+  const hours = Math.floor(runtime / 60);
+  const length = runtime && [hours && `${hours} ч`, runtime % 60 && `${runtime % 60} мин`].filter(Boolean).join(" ");
+  const facts = [genres.join(", "), length].filter(Boolean).join(" · ");
+  const people = directors.flatMap((d, i) => [i ? ", " : "", el("a", { href: `#/actor/${d.id}` }, d.name)]);
+  extras.replaceChildren(...[
+    facts && el("p", {}, facts),
+    directors.length && el("p", {}, directors.length > 1 ? "Режиссёры: " : "Режиссёр: ", people),
+    trailer && trailerBox(movie, trailer),
+    cast.length && el("h3", {}, "В ролях"),
+    cast.length && el("div", { class: "cast" }, cast.map((person) =>
+      el("a", { class: "open", href: `#/actor/${person.id}` },
+        art({ title: person.name }, "", !person.photo_url, person.photo_url),
+        el("b", {}, person.name),
+        person.character ? el("small", { class: "muted" }, person.character) : null,
+      ))),
+  ].filter(Boolean));
+}
+
+// YouTube is contacted only after a click.
+function trailerBox(movie, id) {
+  const play = el("button", { class: "trailer", onclick: () => {
+    play.replaceWith(el("iframe", {
+      class: "trailer",
+      src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0`,
+      title: `Трейлер: ${movie.title}`,
+      allow: "autoplay; encrypted-media; picture-in-picture; fullscreen",
+      allowfullscreen: "",
+      referrerpolicy: "strict-origin-when-cross-origin",
+    }));
+  } },
+    movie.backdrop_url ? el("img", { src: movie.backdrop_url, alt: "" }) : null,
+    el("span", {}, "▶ Смотреть трейлер"),
+  );
+  return play;
 }
 
 function refreshDialog(movie) {
@@ -309,7 +367,7 @@ function refreshDialog(movie) {
 function fillDialog(movie) {
   const entry = state.list.get(movie.id);
   const scores = Array.from({ length: 10 }, (_, i) => i + 1);
-  movieDialog.replaceChildren(
+  movieDialog.querySelector(".detail").replaceWith(
     el("div", { class: "detail" },
       art(movie),
       el("div", { class: "info" },
@@ -329,7 +387,6 @@ function fillDialog(movie) {
         entry ? el("button", { class: "link", onclick: () => removeFromList(movie) }, "Убрать из моего списка") : null,
       ),
     ),
-    el("button", { class: "close", "data-close": "", "aria-label": "Закрыть" }, "×"),
   );
 }
 
@@ -693,6 +750,7 @@ $("#search").addEventListener("submit", (event) => {
   goSearch();
 });
 addEventListener("hashchange", () => {
+  movieDialog.close(); // an actor was chosen in it, or "back" was pressed
   clearTimeout(searchTimer); // a search still being typed must not undo this navigation
   render();
 });

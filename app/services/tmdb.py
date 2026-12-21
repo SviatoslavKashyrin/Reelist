@@ -7,11 +7,13 @@ import httpx
 
 from app.schemas.actor import ActorDetails, ActorRead, TmdbRole
 from app.schemas.movie import TmdbMovie
+from app.schemas.movie_details import CastMember, MovieDetails
 
 API_URL = "https://api.themoviedb.org/3"
 IMAGE_URL = "https://image.tmdb.org/t/p"
 
 ANIMATION_GENRE = 16
+CAST_SIZE = 20
 
 MovieList = Literal["popular", "now_playing", "top_rated"]
 
@@ -104,6 +106,28 @@ class TmdbClient:
         )
         return actor, newest_first
 
+    async def get_details(self, tmdb_id: int) -> MovieDetails:
+        language = self.language.split("-")[0]
+        params: dict[str, str | int] = {
+            "append_to_response": "credits,videos",
+            "include_video_language": f"{language},en",
+        }
+        data = await self._get(f"/movie/{tmdb_id}", params)
+        cast: dict[int, CastMember] = {}
+        for person in data["credits"]["cast"]:
+            if len(cast) < CAST_SIZE and person["id"] not in cast and not person.get("adult"):
+                cast[person["id"]] = CastMember(
+                    **_parse_person(person).model_dump(), character=person.get("character") or None
+                )
+        crew = data["credits"]["crew"]
+        return MovieDetails(
+            genres=[genre["name"] for genre in data.get("genres", [])],
+            runtime=data.get("runtime") or None,
+            directors=[_parse_person(p) for p in crew if p.get("job") == "Director"],
+            cast=list(cast.values()),
+            trailer_youtube_id=_best_trailer(data["videos"]["results"], language),
+        )
+
     async def _movies(self, path: str, params: dict[str, str | int]) -> list[TmdbMovie]:
         # Entries without a poster are mostly empty stubs.
         return [
@@ -127,6 +151,19 @@ class TmdbClient:
             raise TmdbError(f"HTTP {response.status_code}")
         data: dict[str, Any] = response.json()
         return data
+
+
+def _best_trailer(videos: list[dict[str, Any]], language: str) -> str | None:
+    """A trailer rather than a teaser, then in our language, then an official one."""
+    suitable = [v for v in videos if v["site"] == "YouTube" and v["type"] in ("Trailer", "Teaser")]
+    if not suitable:
+        return None
+    best = max(
+        suitable,
+        key=lambda v: (v["type"] == "Trailer", v["iso_639_1"] == language, bool(v.get("official"))),
+    )
+    key: str = best["key"]
+    return key
 
 
 def _parse_person(item: dict[str, Any]) -> ActorRead:

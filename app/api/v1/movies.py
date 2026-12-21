@@ -5,6 +5,7 @@ from fastapi import APIRouter, Query, status
 from app.api.deps import CurrentUser, MovieServiceDep
 from app.schemas.common import Page
 from app.schemas.movie import MovieCreate, MovieKind, MovieRead, MovieSort
+from app.schemas.movie_details import MovieDetails
 
 router = APIRouter(prefix="/movies", tags=["movies"])
 
@@ -24,6 +25,12 @@ async def search_movies(
 @router.get("/{movie_id}", response_model=MovieRead)
 async def get_movie(movie_id: int, service: MovieServiceDep) -> MovieRead:
     return MovieRead.model_validate(await service.get(movie_id))
+
+
+@router.get("/{movie_id}/details", response_model=MovieDetails)
+async def get_movie_details(movie_id: int, service: MovieServiceDep) -> MovieDetails:
+    """Genres, director, cast and trailer from TMDB."""
+    return await service.details(movie_id)
 
 
 @router.post("", response_model=MovieRead, status_code=status.HTTP_201_CREATED)

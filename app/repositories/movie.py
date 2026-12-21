@@ -56,6 +56,13 @@ class MovieRepository:
         )
         return {movie.tmdb_id: movie for movie in rows if movie.tmdb_id is not None}
 
+    async def by_keys(self, keys: Collection[tuple[int, bool]]) -> dict[tuple[int, bool], Movie]:
+        """Movies and series by TMDB id and `is_tv`."""
+        rows = await self.session.scalars(
+            select(Movie).where(tuple_(Movie.tmdb_id, Movie.is_tv).in_(list(keys)))
+        )
+        return {(movie.tmdb_id, movie.is_tv): movie for movie in rows if movie.tmdb_id is not None}
+
     async def tmdb_ids_without_genres(self) -> Sequence[int]:
         stmt = select(Movie.tmdb_id).where(Movie.genre_ids.is_(None), Movie.is_tv.is_(False))
         return [i for i in await self.session.scalars(stmt) if i is not None]

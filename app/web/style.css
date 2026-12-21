@@ -122,6 +122,8 @@ main { padding-bottom: 72px; min-height: 80vh; }
 footer { padding-block: 24px; color: var(--muted); font-size: 14px; }
 footer a { text-decoration: underline; }
 
+.lead { margin-bottom: 24px; }
+
 /* Collections */
 .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
 .cover { position: relative; border-radius: 12px; overflow: hidden; }

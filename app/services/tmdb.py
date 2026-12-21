@@ -142,6 +142,11 @@ class TmdbClient:
         data = await self._get(f"/discover/{'tv' if is_tv else 'movie'}", params)
         return _parse_list(data, is_tv), min(data["total_results"], MAX_PAGE * PAGE_SIZE)
 
+    async def recommendations(self, tmdb_id: int, is_tv: bool) -> list[TmdbMovie]:
+        """Titles of the same type for those who liked this one, the closest first."""
+        path = f"/{'tv' if is_tv else 'movie'}/{tmdb_id}/recommendations"
+        return _parse_list(await self._get(path, {}), is_tv)
+
     async def get(self, tmdb_id: int) -> TmdbMovie | None:
         item = await self._get(f"/movie/{tmdb_id}", {})
         return _parse(item) if item.get("poster_path") else None

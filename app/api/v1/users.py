@@ -2,9 +2,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, UploadFile, status
 
-from app.api.deps import AuthServiceDep, AvatarServiceDep, CurrentUser, UserMovieServiceDep
+from app.api.deps import (
+    AuthServiceDep,
+    AvatarServiceDep,
+    CurrentUser,
+    RecommendationServiceDep,
+    UserMovieServiceDep,
+)
 from app.models import WatchStatus
 from app.schemas.common import Page
+from app.schemas.recommendation import RecommendationRead
 from app.schemas.user import GoogleCredential, PasswordChange, UserRead, UserUpdate
 from app.schemas.user_movie import UserMovieRead, UserMovieUpsert
 from app.services.avatar import MAX_BYTES
@@ -45,6 +52,14 @@ async def set_avatar(file: UploadFile, user: CurrentUser, service: AvatarService
 @router.delete("/avatar", response_model=UserRead)
 async def remove_avatar(user: CurrentUser, service: AvatarServiceDep) -> UserRead:
     return UserRead.model_validate(await service.remove(user))
+
+
+@router.get("/recommendations", response_model=list[RecommendationRead])
+async def recommendations(
+    user: CurrentUser, service: RecommendationServiceDep
+) -> list[RecommendationRead]:
+    """What to watch next, judging by the watched movies and their ratings. Best first."""
+    return await service.for_user(user.id)
 
 
 @router.get("/movies", response_model=Page[UserMovieRead])

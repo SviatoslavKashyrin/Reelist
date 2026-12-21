@@ -8,6 +8,7 @@ const state = {
   user: null,
   list: new Map(), // movie id -> my list entry
   slide: 0,
+  recommended: [], // the last ones loaded, shown at once while newer ones are on the way
 };
 let afterLogin = null;
 let registering = false;
@@ -69,6 +70,7 @@ function logout() {
   setToken(null);
   state.user = null;
   state.list.clear();
+  state.recommended = [];
 }
 
 async function loadSession() {
@@ -317,11 +319,11 @@ function card(movie, note, place) {
 
 const grid = (movies) => el("div", { class: "grid" }, movies.map((m) => card(m)));
 
-function row(title, movies, href) {
+function row(title, movies, href, note = () => null) {
   if (!movies.length) return null;
   return el("section", {},
     el("div", { class: "head" }, el("h2", {}, title), href ? el("a", { href }, "Смотреть все") : null),
-    el("div", { class: "row", "data-row": title }, movies.map((m) => card(m))),
+    el("div", { class: "row", "data-row": title }, movies.map((m) => card(m, note(m)))),
   );
 }
 
@@ -486,6 +488,48 @@ document.addEventListener("click", (event) => {
 
 const pageTitle = (text) => el("h1", { class: "page-title" }, text);
 
+async function loadRecommended() {
+  const { user } = state;
+  const items = await api("/users/me/recommendations");
+  if (state.user === user) state.recommended = items;
+}
+
+function recommendedRow() {
+  const items = state.recommended.filter((r) => !state.list.has(r.movie.id)).slice(0, 20);
+  const reasons = new Map(items.map((r) => [r.movie, because(r)]));
+  return row("Вам может понравиться", [...reasons.keys()], "#/recommendations", (m) => reasons.get(m));
+}
+
+const because = (item) => `Вы смотрели «${item.because}»`;
+
+// The first time it takes a second or two, so the page does not wait for it.
+function recommendedBox() {
+  const box = el("div", {}, recommendedRow());
+  if (state.user) {
+    loadRecommended().then(() => {
+      const place = box.querySelector(".row")?.scrollLeft ?? 0;
+      box.replaceChildren(...[recommendedRow()].filter(Boolean));
+      if (place) box.querySelector(".row")?.scrollTo(place, 0);
+    }).catch(() => {}); // the rest of the page is fine without it
+  }
+  return box;
+}
+
+async function recommendationsPage() {
+  if (!state.user) return signInFirst("Рекомендации", "Войдите, и мы подберём фильмы по тем, что вы уже посмотрели.");
+  const title = pageTitle("Рекомендации");
+  await loadRecommended();
+  if (!state.recommended.length) {
+    return [title, empty("Отметьте несколько фильмов, которые вы посмотрели и которые вам понравились: нажмите − на постере. По ним мы подберём похожие.",
+      el("a", { class: "btn", href: "#/collections/top-films" }, "Открыть топ-100"))];
+  }
+  return [
+    title,
+    el("p", { class: "muted lead" }, "Подобрано по тому, что вы посмотрели. Ставьте оценки, и рекомендации станут точнее."),
+    el("div", { class: "grid" }, state.recommended.map((r) => card(r.movie, because(r)))),
+  ];
+}
+
 async function homePage() {
   const sorts = ["popular", "new", "top"];
   const pages = await Promise.all(sorts.map((sort) => findMovies({ sort, limit: 20 })));
@@ -496,6 +540,7 @@ async function homePage() {
   return [
     hero((withBackdrop.length ? withBackdrop : popular).slice(0, 8)),
     row("Хочу посмотреть", wanted.slice(0, 20), "#/list"),
+    recommendedBox(),
     row("Популярное", popular, "#/movies"),
     row("Новинки", latest, "#/movies/new"),
     row("Лучшие по оценкам", top, "#/movies/top"),
@@ -898,6 +943,7 @@ function renderAccount() {
     el("a", { class: "drop-top", href: "#/profile", title: "Мой профиль" }, avatar(state.user, "small"), el("span", {}, username)),
     el("div", { class: "menu" }, el("div", { class: "menu-in" },
       link("list", "Мой список"),
+      link("recommendations", "Рекомендации"),
       link("settings", "Настройки"),
       el("button", { onclick: signOut }, "Выйти"),
     )),
@@ -920,6 +966,7 @@ async function render({ keepPlace = false } = {}) {
     const input = $("#search").q;
     if (document.activeElement !== input) input.value = q;
     if (page === "list") content = listPage(arg, arg2);
+    else if (page === "recommendations") content = await recommendationsPage();
     else if (page === "collections") content = arg ? await collectionPage(arg) : await collectionsPage();
     else if (page === "actors") content = await actorsPage(decodeURIComponent(arg));
     else if (page === "actor") content = await actorPage(arg);

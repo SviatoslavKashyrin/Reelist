@@ -103,6 +103,7 @@ uv run alembic upgrade head
 | PUT | `/api/v1/users/me` | Change username and email |
 | PUT | `/api/v1/users/me/password` | Change password |
 | GET | `/api/v1/users/me/movies?status=` | My lists |
+| GET | `/api/v1/users/me/recommendations` | What to watch next, based on watched movies |
 | PUT | `/api/v1/users/me/movies/{movie_id}` | Add / change status, rating and section |
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
 | GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `series`, `cartoon`, `anime`; `genre=` e.g. `comedy` |

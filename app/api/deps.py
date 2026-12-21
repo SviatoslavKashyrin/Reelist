@@ -20,6 +20,7 @@ from app.services.avatar import AvatarService
 from app.services.collection import CollectionService
 from app.services.google import GoogleVerifier
 from app.services.movie import MovieService
+from app.services.recommendation import RecommendationService
 from app.services.tmdb import TmdbClient
 from app.services.user_movie import UserMovieService
 
@@ -68,6 +69,10 @@ def get_user_movie_service(session: SessionDep) -> UserMovieService:
     return UserMovieService(UserMovieRepository(session), MovieRepository(session))
 
 
+def get_recommendation_service(session: SessionDep, tmdb: TmdbDep) -> RecommendationService:
+    return RecommendationService(UserMovieRepository(session), MovieRepository(session), tmdb)
+
+
 async def get_current_user(
     session: SessionDep, token: Annotated[str, Depends(oauth2_scheme)]
 ) -> User:
@@ -92,4 +97,5 @@ MovieServiceDep = Annotated[MovieService, Depends(get_movie_service)]
 ActorServiceDep = Annotated[ActorService, Depends(get_actor_service)]
 CollectionServiceDep = Annotated[CollectionService, Depends(get_collection_service)]
 UserMovieServiceDep = Annotated[UserMovieService, Depends(get_user_movie_service)]
+RecommendationServiceDep = Annotated[RecommendationService, Depends(get_recommendation_service)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

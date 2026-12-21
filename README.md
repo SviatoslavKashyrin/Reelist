@@ -10,7 +10,7 @@ A website and REST API for a personal movie list: save the movies you want to wa
 | Database | **PostgreSQL 17** + **SQLAlchemy 2.0** (async, `asyncpg`) |
 | Migrations | **Alembic** |
 | Validation / config | **Pydantic v2**, `pydantic-settings` |
-| Auth | JWT (OAuth2 password flow), Argon2 password hashing |
+| Auth | JWT (OAuth2 password flow), Argon2 password hashing, Google sign-in |
 | Packages | **uv** |
 | Code quality | **ruff** (lint + format), **mypy --strict**, pre-commit |
 | Tests | **pytest**, `pytest-asyncio`, `httpx` |
@@ -43,7 +43,7 @@ A request flows **router → service → repository → DB**. Each layer depends
 
 - `users`: users
 - `movies`: the shared catalog of movies and series (loaded from TMDB, linked by `tmdb_id` + `is_tv`)
-- `user_movies`: a user ↔ movie link with `status` (`want_to_watch` / `watched`), `rating` (1–10) and `watched_at`
+- `user_movies`: a user ↔ movie link with `status` (`want_to_watch` / `watched`), `rating` (1–10), `watched_at` and the section the user chose
 
 ## Quick start
 
@@ -72,6 +72,8 @@ docker compose exec api python -m app.seed          # no key: 30 movies without 
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
+For the "Sign in with Google" button create an OAuth client of type *Web application* in [Google Cloud](https://console.cloud.google.com/auth/clients), add `http://localhost:8000` and `http://localhost` to its JavaScript origins, and put the client ID in `.env` as `GOOGLE_CLIENT_ID`. Without it the button is hidden.
+
 ## Development
 
 ```bash
@@ -92,11 +94,16 @@ uv run alembic upgrade head
 |---|---|---|
 | POST | `/api/v1/auth/register` | Register |
 | POST | `/api/v1/auth/login` | Log in → JWT |
+| POST | `/api/v1/auth/google` | Log in or register with Google → JWT |
+| GET | `/api/v1/auth/config` | Google client ID for the site |
 | GET | `/api/v1/users/me` | Current user |
+| PUT | `/api/v1/users/me/google` | Connect Google to an account with a password |
+| PUT, DELETE | `/api/v1/users/me/avatar` | Upload or remove the avatar |
+| GET | `/api/v1/avatars/{key}` | An avatar picture |
 | PUT | `/api/v1/users/me` | Change username and email |
 | PUT | `/api/v1/users/me/password` | Change password |
 | GET | `/api/v1/users/me/movies?status=` | My lists |
-| PUT | `/api/v1/users/me/movies/{movie_id}` | Add / change status and rating |
+| PUT | `/api/v1/users/me/movies/{movie_id}` | Add / change status, rating and section |
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
 | GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `series`, `cartoon`, `anime`; `genre=` e.g. `comedy` |
 | GET | `/api/v1/movies/{id}` | One movie |

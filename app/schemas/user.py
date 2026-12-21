@@ -19,7 +19,7 @@ class UserUpdate(BaseModel):
 
 
 class PasswordChange(BaseModel):
-    current_password: str
+    current_password: str | None = None  # not needed if there is no password yet
     new_password: Password
 
 
@@ -30,6 +30,16 @@ class UserRead(BaseModel):
     email: EmailStr
     username: str
     created_at: datetime
+    has_password: bool
+    avatar_url: str | None
+
+
+class GoogleCredential(BaseModel):
+    credential: str = Field(max_length=5000)
+
+
+class AuthConfig(BaseModel):
+    google_client_id: str | None  # None: Google sign-in is off
 
 
 class Token(BaseModel):

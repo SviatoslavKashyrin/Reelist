@@ -94,7 +94,8 @@ section { margin-top: 44px; }
 .muted, .card small { color: var(--muted); }
 .card small { font-size: 14px; }
 .card .note { display: block; color: var(--text); overflow-wrap: anywhere; }
-.mark { position: absolute; top: 8px; left: 8px; width: 40px; height: 40px; border: 0; border-radius: 8px; background: rgb(8 14 15 / .75); font-size: 21px; line-height: 1; }
+.marks { position: absolute; top: 8px; left: 8px; display: flex; gap: 6px; }
+.mark { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: rgb(8 14 15 / .75); font-size: 18px; line-height: 1; }
 .mark:hover { background: #080e0f; }
 .mark.on { background: var(--accent); color: var(--on-accent); }
 .score { position: absolute; top: 8px; right: 8px; min-width: 34px; padding: 4px 8px; border-radius: 6px; text-align: center; font-weight: 700; color: #10191a; background: var(--mid); }
@@ -112,6 +113,9 @@ section { margin-top: 44px; }
 .genres .btn { padding: 5px 14px; border-color: transparent; border-radius: 999px; font-size: 15px; font-weight: 400; }
 .genres .btn:hover { border-color: var(--muted); }
 .genres .btn.primary { border-color: var(--accent); font-weight: 600; }
+.genres + section { margin-top: 0; }
+.choice { margin: 8px 0 0; }
+.choice .btn:not(.primary) { background: var(--bg); }
 .empty { padding: 48px 24px; border: 1px dashed var(--line); border-radius: 12px; display: grid; gap: 14px; justify-items: center; text-align: center; }
 .more { display: block; margin: 32px auto 0; }
 main { padding-bottom: 72px; min-height: 80vh; }
@@ -121,6 +125,13 @@ footer a { text-decoration: underline; }
 /* Profile and settings */
 .profile { display: flex; align-items: center; flex-wrap: wrap; gap: 24px; margin-top: 36px; }
 .avatar { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font: 700 46px var(--display); }
+.avatar { flex: none; overflow: hidden; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar.small { width: 30px; height: 30px; font-size: 16px; }
+.avatar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+.avatar-row .actions { align-items: center; }
+.account .drop-top { display: flex; align-items: center; gap: 10px; max-width: 200px; padding-block: 6px; }
+.account .drop-top span { overflow: hidden; text-overflow: ellipsis; }
 .profile h1 { font-size: 38px; overflow-wrap: anywhere; }
 .profile .actions { margin-left: auto; align-items: center; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
@@ -128,7 +139,7 @@ footer a { text-decoration: underline; }
 .stats a:hover { border-color: var(--accent); }
 .stats b { display: block; font: 700 36px/1.2 var(--display); }
 .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 20px; }
-.settings form { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); align-content: start; }
+.settings .form { padding: 24px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); align-content: start; }
 .settings .btn { justify-self: start; }
 
 /* Actors */
@@ -148,6 +159,9 @@ dialog::backdrop { background: rgb(4 8 9 / .75); }
 .form { display: grid; gap: 16px; }
 .form label { display: grid; gap: 6px; }
 .form input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.or { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; color: var(--muted); }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+#google-button { min-height: 40px; color-scheme: light; } /* no white box around Google's frame */
 .error { color: var(--bad); }
 .error:empty { display: none; }
 .movie-dialog { width: min(860px, calc(100% - 32px)); }
@@ -188,6 +202,7 @@ dialog::backdrop { background: rgb(4 8 9 / .75); }
   .sorts { gap: 20px; }
   .genres { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 4px 16px 10px; scrollbar-width: none; }
   .genres .btn { flex: none; }
+  .choice { flex-wrap: wrap; margin: 8px 0 0; padding: 0; }
   .slide { min-height: 400px; padding: 28px 20px 64px; }
   .arrow { top: auto; bottom: 8px; translate: none; width: 44px; height: 40px; }
   .row { grid-auto-columns: 142px; gap: 14px; }

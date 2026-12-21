@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, UploadFile, status
 
-from app.api.deps import AuthServiceDep, CurrentUser, UserMovieServiceDep
+from app.api.deps import AuthServiceDep, AvatarServiceDep, CurrentUser, UserMovieServiceDep
 from app.models import WatchStatus
 from app.schemas.common import Page
-from app.schemas.user import PasswordChange, UserRead, UserUpdate
+from app.schemas.user import GoogleCredential, PasswordChange, UserRead, UserUpdate
 from app.schemas.user_movie import UserMovieRead, UserMovieUpsert
+from app.services.avatar import MAX_BYTES
 
 router = APIRouter(prefix="/users/me", tags=["me"])
 
@@ -24,6 +25,26 @@ async def update_me(data: UserUpdate, user: CurrentUser, service: AuthServiceDep
 @router.put("/password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(data: PasswordChange, user: CurrentUser, service: AuthServiceDep) -> None:
     await service.change_password(user, data)
+
+
+@router.put("/google", response_model=UserRead)
+async def connect_google(
+    data: GoogleCredential, user: CurrentUser, service: AuthServiceDep
+) -> UserRead:
+    """From now on this account can also be opened with the Google button."""
+    return UserRead.model_validate(await service.connect_google(user, data.credential))
+
+
+@router.put("/avatar", response_model=UserRead)
+async def set_avatar(file: UploadFile, user: CurrentUser, service: AvatarServiceDep) -> UserRead:
+    """JPEG, PNG, WebP or GIF up to 10 MB. The center of the picture is used."""
+    data = await file.read(MAX_BYTES + 1)
+    return UserRead.model_validate(await service.set(user, data))
+
+
+@router.delete("/avatar", response_model=UserRead)
+async def remove_avatar(user: CurrentUser, service: AvatarServiceDep) -> UserRead:
+    return UserRead.model_validate(await service.remove(user))
 
 
 @router.get("/movies", response_model=Page[UserMovieRead])

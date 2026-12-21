@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.api.deps import get_tmdb_client
+from app.api.deps import get_google_verifier, get_tmdb_client
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
@@ -56,6 +56,7 @@ def app() -> FastAPI:
     app = create_app()
     app.dependency_overrides[get_session] = override_get_session
     app.dependency_overrides[get_tmdb_client] = lambda: None  # never call the real TMDB
+    app.dependency_overrides[get_google_verifier] = lambda: None
     return app
 
 

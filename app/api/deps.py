@@ -1,5 +1,6 @@
 """FastAPI dependencies: the DB session, services and the current user."""
 
+from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -15,6 +16,8 @@ from app.repositories.user import UserRepository
 from app.repositories.user_movie import UserMovieRepository
 from app.services.actor import ActorService
 from app.services.auth import AuthService
+from app.services.avatar import AvatarService
+from app.services.google import GoogleVerifier
 from app.services.movie import MovieService
 from app.services.tmdb import TmdbClient
 from app.services.user_movie import UserMovieService
@@ -25,8 +28,20 @@ SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
 
 
-def get_auth_service(session: SessionDep) -> AuthService:
-    return AuthService(UserRepository(session))
+@lru_cache  # one for all requests, so that Google's keys stay cached
+def get_google_verifier() -> GoogleVerifier | None:
+    return GoogleVerifier(settings.google_client_id) if settings.google_client_id else None
+
+
+GoogleDep = Annotated[GoogleVerifier | None, Depends(get_google_verifier)]
+
+
+def get_auth_service(session: SessionDep, google: GoogleDep) -> AuthService:
+    return AuthService(UserRepository(session), google)
+
+
+def get_avatar_service(session: SessionDep) -> AvatarService:
+    return AvatarService(UserRepository(session))
 
 
 def get_tmdb_client() -> TmdbClient | None:
@@ -66,6 +81,7 @@ async def get_current_user(
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+AvatarServiceDep = Annotated[AvatarService, Depends(get_avatar_service)]
 MovieServiceDep = Annotated[MovieService, Depends(get_movie_service)]
 ActorServiceDep = Annotated[ActorService, Depends(get_actor_service)]
 UserMovieServiceDep = Annotated[UserMovieService, Depends(get_user_movie_service)]

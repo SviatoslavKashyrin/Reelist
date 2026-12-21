@@ -11,6 +11,7 @@ const state = {
 };
 let afterLogin = null;
 let registering = false;
+let googleCredential = null; // waits for a password sign-in, to be connected to that account
 let renderId = 0;
 
 /* ---------- helpers ---------- */
@@ -34,11 +35,13 @@ class ApiError extends Error {
   }
 }
 
-async function api(path, { method = "GET", json, form } = {}) {
+async function api(path, { method = "GET", json, form, file } = {}) {
   const headers = {};
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   if (json) headers["Content-Type"] = "application/json";
-  const body = json ? JSON.stringify(json) : form && new URLSearchParams(form);
+  const upload = new FormData();
+  if (file) upload.append("file", file);
+  const body = file ? upload : json ? JSON.stringify(json) : form && new URLSearchParams(form);
   const response = await fetch(API + path, { method, headers, body });
   if (!response.ok) throw new ApiError(response.status);
   return response.status === 204 ? null : response.json();
@@ -91,6 +94,7 @@ async function loadSession() {
 function openAuth(register = false, next = null) {
   registering = register;
   afterLogin = next;
+  googleCredential = null;
   const form = $("#auth-form");
   $("#auth-title").textContent = register ? "Регистрация" : "Вход";
   $("#login-label").textContent = register ? "Имя пользователя" : "Имя пользователя или email";
@@ -111,6 +115,63 @@ function openAuth(register = false, next = null) {
     password.removeAttribute("minlength");
   }
   if (!$("#auth-dialog").open) $("#auth-dialog").showModal();
+  showGoogleButton(register).catch(() => ($("#google").hidden = true)); // the password form still works
+}
+
+let googleReady;
+function loadGoogle() {
+  googleReady ??= (async () => {
+    const { google_client_id: clientId } = await api("/auth/config");
+    if (!clientId) return false;
+    await new Promise((resolve, reject) => {
+      document.head.append(el("script", { src: "https://accounts.google.com/gsi/client", onload: resolve, onerror: reject }));
+    });
+    google.accounts.id.initialize({ client_id: clientId, callback: loginWithGoogle });
+    return true;
+  })();
+  googleReady.catch(() => (googleReady = null)); // try again next time
+  return googleReady;
+}
+
+async function showGoogleButton(register) {
+  const ready = await loadGoogle();
+  $("#google").hidden = !ready;
+  if (!ready) return;
+  const box = $("#google-button");
+  box.replaceChildren();
+  google.accounts.id.renderButton(box, {
+    theme: "filled_black",
+    size: "large",
+    locale: "ru",
+    text: register ? "signup_with" : "signin_with",
+    width: Math.min(400, box.clientWidth),
+  });
+}
+
+async function finishLogin(token) {
+  setToken(token);
+  await loadSession();
+  const next = afterLogin;
+  $("#auth-form").reset();
+  $("#auth-dialog").close();
+  await render();
+  if (next) await next();
+}
+
+async function loginWithGoogle({ credential }) {
+  $("#auth-error").textContent = "";
+  try {
+    const { access_token } = await api("/auth/google", { method: "POST", json: { credential } });
+    await finishLogin(access_token);
+  } catch (error) {
+    if (error.status === 409) {
+      openAuth(false, afterLogin);
+      googleCredential = credential;
+      $("#auth-error").textContent = "Аккаунт с этим email уже есть. Войдите по паролю один раз, и Google подключится к нему.";
+    } else {
+      $("#auth-error").textContent = "Не получилось войти через Google. Попробуйте ещё раз.";
+    }
+  }
 }
 
 const AUTH_ERRORS = {
@@ -132,13 +193,14 @@ $("#auth-form").addEventListener("submit", async (event) => {
       await api("/auth/register", { method: "POST", json: { email, username, password } });
     }
     const { access_token } = await api("/auth/login", { method: "POST", form: { username, password } });
-    setToken(access_token);
-    await loadSession();
-    const next = afterLogin;
-    form.reset();
-    $("#auth-dialog").close();
-    await render();
-    if (next) await next();
+    const credential = googleCredential;
+    await finishLogin(access_token);
+    if (credential) {
+      await api("/users/me/google", { method: "PUT", json: { credential } }).then(
+        () => toast("Google подключён: теперь можно входить через него"),
+        () => toast("Вы вошли, но подключить Google не получилось"),
+      );
+    }
   } catch (error) {
     $("#auth-error").textContent = AUTH_ERRORS[error.status] ?? "Не получилось. Попробуйте ещё раз.";
   } finally {
@@ -149,7 +211,10 @@ $("#auth-switch").addEventListener("click", () => openAuth(!registering, afterLo
 
 /* ---------- my list ---------- */
 
-async function setStatus(movie, status, rating = null) {
+const STATUSES = { want_to_watch: "Хочу посмотреть", watched: "Просмотрено" };
+
+// Without a section a new title goes where the catalog has it, and an old one stays in its place.
+async function setStatus(movie, status, rating = null, section = null) {
   if (!state.user) {
     return openAuth(false, () => {
       // Already on the list from before: show it instead of overwriting the saved rating.
@@ -157,11 +222,14 @@ async function setStatus(movie, status, rating = null) {
       return setStatus(movie, status, rating);
     });
   }
+  const before = state.list.get(movie.id);
   await change(async () => {
-    const entry = await api(`/users/me/movies/${movie.id}`, { method: "PUT", json: { status, rating } });
+    const entry = await api(`/users/me/movies/${movie.id}`, { method: "PUT", json: { status, rating, section } });
     state.list.set(movie.id, entry);
-    if (rating) toast(`Ваша оценка: ${rating}`);
-    else toast(status === "watched" ? "Отмечено как просмотренное" : "Добавлено в «Хочу посмотреть»");
+    const place = `${STATUSES[status]} → ${KINDS[entry.section]}`;
+    if (before && before.section !== entry.section) toast(`Перенесено: ${place}`);
+    else if (rating) toast(`Ваша оценка: ${rating}`);
+    else toast(`Добавлено: ${place}`);
   });
   refreshDialog(movie);
 }
@@ -182,6 +250,11 @@ async function removeFromList(movie) {
 async function change(action) {
   try {
     await action();
+    // At once, so that a quick second click does not act on the old state.
+    document.querySelectorAll(".card").forEach((node) => node.redraw?.());
+    // Only these pages consist of the user's lists. The others stay as they are, with everything
+    // loaded by "Показать ещё".
+    if (!["", "list", "profile"].includes(location.hash.split("/")[1] ?? "")) return;
   } catch (error) {
     if (error.status === 401) {
       logout();
@@ -211,29 +284,33 @@ const scoreClass = (n) => (n >= 8 ? "good" : n <= 4 ? "bad" : "");
 
 function card(movie, note) {
   const entry = state.list.get(movie.id);
-  const watched = entry?.status === "watched";
-  const label = !entry ? "Хочу посмотреть" : watched ? "Просмотрено" : "Убрать из «Хочу посмотреть»";
-  return el("article", { class: "card" },
+  const mark = (status, sign, text) => {
+    const on = entry?.status === status;
+    const label = on ? `Убрать из «${STATUSES[status]}»` : text;
+    const onclick = () => {
+      if (entry?.rating) openMovie(movie); // do not lose a rating by accident
+      else if (on) removeFromList(movie);
+      else setStatus(movie, status);
+    };
+    return el("button", { class: `mark ${on ? "on" : ""}`, title: label, "aria-label": `${label}: ${movie.title}`, "aria-pressed": String(on), onclick }, sign);
+  };
+  const node = el("article", { class: "card" },
     el("button", { class: "open", onclick: () => openMovie(movie) },
       art(movie),
       el("h3", {}, movie.title),
       el("small", {}, [movie.is_tv && "Сериал", movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ")),
       note ? el("small", { class: "note" }, note) : null,
     ),
-    el("button", {
-      class: `mark ${entry ? "on" : ""}`,
-      title: label,
-      "aria-label": `${label}: ${movie.title}`,
-      onclick: () => {
-        if (!entry) setStatus(movie, "want_to_watch");
-        else if (watched) openMovie(movie); // do not lose a rating by accident
-        else removeFromList(movie);
-      },
-    }, !entry ? "+" : watched ? "✓" : "−"),
+    el("div", { class: "marks" },
+      mark("want_to_watch", "+", "Хочу посмотреть"),
+      mark("watched", "−", "Уже смотрел"),
+    ),
     entry?.rating
       ? el("span", { class: `score ${scoreClass(entry.rating)}`, title: "Ваша оценка" }, String(entry.rating))
       : null,
   );
+  node.redraw = () => node.replaceWith(card(movie, note));
+  return node;
 }
 
 const grid = (movies) => el("div", { class: "grid" }, movies.map((m) => card(m)));
@@ -385,6 +462,14 @@ function fillDialog(movie) {
               onclick: () => setStatus(movie, "watched", n),
             }, String(n)))),
         ),
+        entry ? el("div", {},
+          el("span", {}, "Раздел в моём списке"),
+          el("div", { class: "tabs genres choice" }, Object.entries(KINDS).map(([key, text]) => {
+            const current = entry.section === key;
+            const onclick = () => current || setStatus(movie, entry.status, entry.rating, key);
+            return el("button", { class: `btn ${current ? "primary" : ""}`, "aria-pressed": String(current), onclick }, text);
+          })),
+        ) : null,
         entry ? el("button", { class: "link", onclick: () => removeFromList(movie) }, "Убрать из моего списка") : null,
       ),
     ),
@@ -491,28 +576,37 @@ async function moviesPage(q, sortArg, kindArg, genreArg) {
   return [title, ...tabs, list, more];
 }
 
-function listPage(tab) {
+function listPage(tab, sectionArg) {
   if (!state.user) return signInFirst("Мой список", "Войдите, чтобы сохранять фильмы и ставить оценки.");
-  const title = pageTitle("Мой список");
   const status = tab === "watched" ? "watched" : "want_to_watch";
-  const moviesWith = (s) => [...state.list.values()].filter((e) => e.status === s).map((e) => e.movie);
-  const link = (s, href, text) => {
-    const current = s === status;
-    const props = { class: `btn ${current ? "primary" : ""}`, href, "aria-current": current ? "page" : null };
-    return el("a", props, `${text}: ${moviesWith(s).length}`);
+  const section = Object.hasOwn(KINDS, sectionArg) ? sectionArg : "";
+  const moviesIn = (s, kind) => [...state.list.values()]
+    .filter((e) => e.status === s && (!kind || e.section === kind)).map((e) => e.movie);
+  const address = (s, kind) => `#/list/${s === "watched" ? "watched" : "want"}${kind ? `/${kind}` : ""}`;
+  const link = (text, s, kind, current) => {
+    const props = { class: `btn ${current ? "primary" : ""}`, href: address(s, kind), "aria-current": current ? "page" : null };
+    return el("a", props, `${text}: ${moviesIn(s, kind).length}`);
   };
-  const movies = moviesWith(status);
-  const hint = status === "watched"
-    ? "Здесь появятся фильмы, которые вы посмотрели."
-    : "Нажмите + на постере, чтобы добавить фильм.";
-  return [
-    title,
-    el("div", { class: "tabs" },
-      link("want_to_watch", "#/list", "Хочу посмотреть"),
-      link("watched", "#/list/watched", "Просмотрено"),
-    ),
-    movies.length ? grid(movies) : empty(hint, el("a", { class: "btn", href: "#/movies" }, "Выбрать фильм")),
-  ];
+  const head = el("div", { class: "page-head" }, pageTitle("Мой список"),
+    el("div", { class: "tabs sorts", role: "group", "aria-label": "Список" },
+      Object.entries(STATUSES).map(([key, text]) => link(text, key, section, key === status))),
+  );
+  const pills = el("div", { class: "tabs genres", role: "group", "aria-label": "Раздел" },
+    Object.entries({ "": "Все", ...KINDS }).map(([key, text]) => link(text, status, key, key === section)));
+
+  if (!moviesIn(status, section).length) {
+    const hint = status === "watched"
+      ? "Нажмите − на постере, если уже смотрели."
+      : "Нажмите + на постере, чтобы добавить.";
+    const href = section ? `#/movies/popular/${section}` : "#/movies";
+    return [head, pills, empty(hint, el("a", { class: "btn", href }, "Открыть каталог"))];
+  }
+  if (section) return [head, pills, grid(moviesIn(status, section))];
+  // Everything at once, but still not mixed: each section under its own heading.
+  return [head, pills, ...Object.entries(KINDS).map(([kind, text]) => {
+    const movies = moviesIn(status, kind);
+    return movies.length ? el("section", {}, el("div", { class: "head" }, el("h2", {}, text)), grid(movies)) : null;
+  })];
 }
 
 const actorCard = (actor) =>
@@ -609,6 +703,10 @@ function signOut() {
   render();
 }
 
+const avatar = ({ username, avatar_url }, className = "") =>
+  el("div", { class: `avatar ${className}`, "aria-hidden": "true" },
+    avatar_url ? el("img", { src: avatar_url, alt: "" }) : username[0].toUpperCase());
+
 function profilePage() {
   if (!state.user) return signInFirst("Профиль", "Войдите, чтобы открыть свой профиль.");
   const { username, created_at } = state.user;
@@ -621,7 +719,7 @@ function profilePage() {
   const movies = (entries) => entries.slice(0, 20).map((e) => e.movie);
   return [
     el("div", { class: "profile" },
-      el("div", { class: "avatar", "aria-hidden": "true" }, username[0].toUpperCase()),
+      el("a", { href: "#/settings", title: "Сменить фото", "aria-label": "Сменить фото" }, avatar(state.user)),
       el("div", {}, el("h1", {}, username), el("p", { class: "muted" }, `На Reelist с ${since}`)),
       // The hover menu does not exist on touch screens, so its links are here too.
       el("div", { class: "actions" },
@@ -663,6 +761,56 @@ function settingsForm(title, submit, errors, fields, save) {
   return el("form", { class: "form", onsubmit }, el("h2", {}, title), inputs, error, button);
 }
 
+const MAX_AVATAR = 10 * 1024 * 1024;
+
+function avatarSettings() {
+  const box = el("div", { class: "form" });
+  // Redraws only itself, so text typed in the other forms is not lost.
+  const show = () => {
+    const error = el("p", { class: "error", role: "alert" });
+    const save = async (request, done) => {
+      const buttons = box.querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      error.textContent = "";
+      try {
+        state.user = await api("/users/me/avatar", request);
+        renderAccount();
+        show();
+        toast(done);
+      } catch (e) {
+        if (e.status === 401) {
+          signOut();
+          openAuth();
+        }
+        error.textContent = e.status === 422 ? "Нужна картинка JPEG, PNG, WebP или GIF до 10 МБ." : "Не удалось сохранить. Попробуйте ещё раз.";
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    };
+    const input = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp,image/gif", hidden: "", onchange: () => {
+      const [file] = input.files;
+      input.value = ""; // so that the same file can be chosen again
+      if (!file) return;
+      if (file.size > MAX_AVATAR) error.textContent = "Файл слишком большой: можно до 10 МБ.";
+      else save({ method: "PUT", file }, "Фото обновлено");
+    } });
+    const { avatar_url: current } = state.user;
+    box.replaceChildren(
+      el("h2", {}, "Фото профиля"),
+      el("div", { class: "avatar-row" }, avatar(state.user),
+        el("div", { class: "actions" },
+          el("button", { class: "btn primary", type: "button", onclick: () => input.click() }, current ? "Сменить фото" : "Загрузить фото"),
+          current ? el("button", { class: "link", type: "button", onclick: () => save({ method: "DELETE" }, "Фото удалено") }, "Удалить") : null,
+        ),
+      ),
+      el("p", { class: "muted" }, "JPEG, PNG, WebP или GIF до 10 МБ. Возьмём середину картинки."),
+      input,
+      error,
+    );
+  };
+  show();
+  return box;
+}
+
 function settingsPage() {
   if (!state.user) return signInFirst("Настройки", "Войдите, чтобы изменить настройки.");
   const account = settingsForm("Аккаунт", "Сохранить", AUTH_ERRORS, [
@@ -675,16 +823,21 @@ function settingsPage() {
     toast("Настройки сохранены");
   });
   const errors = { 403: "Текущий пароль неверный", 422: "Новый пароль: от 8 до 128 символов" };
-  const password = settingsForm("Пароль", "Сменить пароль", errors, [
-    ["Текущий пароль", { name: "current", type: "password", autocomplete: "current-password" }],
+  const had = state.user.has_password; // no password if the account was made with Google
+  const password = settingsForm("Пароль", had ? "Сменить пароль" : "Создать пароль", errors, [
+    ...(had ? [["Текущий пароль", { name: "current", type: "password", autocomplete: "current-password" }]] : []),
     ["Новый пароль, от 8 символов", { name: "next", type: "password", autocomplete: "new-password", minlength: "8", maxlength: "128" }],
   ], async (form) => {
-    const json = { current_password: form.current.value, new_password: form.next.value };
+    const json = { current_password: form.current?.value, new_password: form.next.value };
     await api("/users/me/password", { method: "PUT", json });
     form.reset();
-    toast("Пароль изменён");
+    toast(had ? "Пароль изменён" : "Пароль создан");
+    if (!had) {
+      state.user.has_password = true;
+      render({ keepPlace: true });
+    }
   });
-  return [pageTitle("Настройки"), el("div", { class: "settings" }, account, password)];
+  return [pageTitle("Настройки"), el("div", { class: "settings" }, avatarSettings(), account, password)];
 }
 
 function renderAccount() {
@@ -697,7 +850,7 @@ function renderAccount() {
   const link = (name, text) =>
     el("a", { href: `#/${name}`, "aria-current": page === name ? "page" : null }, text);
   $("#account").replaceChildren(el("div", { class: "drop" },
-    el("a", { class: "drop-top", href: "#/profile", title: "Мой профиль" }, username),
+    el("a", { class: "drop-top", href: "#/profile", title: "Мой профиль" }, avatar(state.user, "small"), el("span", {}, username)),
     el("div", { class: "menu" }, el("div", { class: "menu-in" },
       link("list", "Мой список"),
       link("settings", "Настройки"),
@@ -721,7 +874,7 @@ async function render({ keepPlace = false } = {}) {
     const q = page === "search" ? decodeURIComponent(arg) : "";
     const input = $("#search").q;
     if (document.activeElement !== input) input.value = q;
-    if (page === "list") content = listPage(arg);
+    if (page === "list") content = listPage(arg, arg2);
     else if (page === "actors") content = await actorsPage(decodeURIComponent(arg));
     else if (page === "actor") content = await actorPage(arg);
     else if (page === "profile") content = profilePage();

@@ -4,6 +4,7 @@ from sqlalchemy import Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.catalog import ANIME_LANGUAGE, MovieKind
 from app.db.base import Base, TimestampMixin
 
 
@@ -30,3 +31,11 @@ class Movie(TimestampMixin, Base):
     is_animation: Mapped[bool | None]  # None: unknown, shown among films
     genre_ids: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))  # TMDB genres
     original_language: Mapped[str | None] = mapped_column(String(10))
+
+    @property
+    def kind(self) -> MovieKind:
+        """The catalog section. The repository has the same rules in SQL."""
+        if self.is_animation:
+            is_anime = self.original_language == ANIME_LANGUAGE
+            return MovieKind.ANIME if is_anime else MovieKind.CARTOON
+        return MovieKind.SERIES if self.is_tv else MovieKind.FILM

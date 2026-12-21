@@ -27,7 +27,7 @@ class UserMovieService:
         )
 
     async def upsert(self, user_id: int, movie_id: int, data: UserMovieUpsert) -> UserMovie:
-        """Add a movie to the user's list, or change its status/rating."""
+        """Add a movie to the user's list, or change its status, rating or section."""
         movie = await self.movies.get(movie_id)
         if movie is None:
             raise NotFoundError("Movie not found")
@@ -43,6 +43,8 @@ class UserMovieService:
 
         item.status = data.status
         item.rating = data.rating
+        if data.section is not None:
+            item.chosen_section = data.section
         return await self.user_movies.save(item)
 
     async def remove(self, user_id: int, movie_id: int) -> None:

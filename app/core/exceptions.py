@@ -25,5 +25,9 @@ class AuthError(AppError):
     status_code = 401
 
 
+class InvalidError(AppError):
+    status_code = 422
+
+
 class UnavailableError(AppError):
     status_code = 503

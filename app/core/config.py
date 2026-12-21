@@ -28,6 +28,8 @@ class Settings(BaseSettings):
 
     tmdb_api_key: str = ""  # empty: work without TMDB
 
+    google_client_id: str = ""  # empty: no Google sign-in
+
     @model_validator(mode="after")
     def _forbid_dev_secret_in_production(self) -> Self:
         if self.environment == "production" and self.jwt_secret_key == DEV_SECRET:

@@ -2,6 +2,8 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
+from app.core.catalog import MovieKind
+
 
 class MovieBase(BaseModel):
     title: str = Field(min_length=1, max_length=255)
@@ -21,6 +23,7 @@ class MovieRead(MovieBase):
 
     id: int
     is_tv: bool
+    kind: MovieKind
     release_year: int | None  # no range check: TMDB has films from 1874
     backdrop_url: str | None
     release_date: date | None

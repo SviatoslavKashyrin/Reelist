@@ -1,4 +1,8 @@
+from datetime import date
+
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+from app.core.catalog import MovieKind
 
 
 class MovieBase(BaseModel):
@@ -18,3 +22,31 @@ class MovieRead(MovieBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    is_tv: bool
+    kind: MovieKind
+    release_year: int | None  # no range check: TMDB has films from 1874
+    backdrop_url: str | None
+    release_date: date | None
+    tmdb_rating: float | None
+    tmdb_votes: int | None
+    is_animation: bool | None
+
+
+class TmdbMovie(BaseModel):
+    """A movie or a series from TMDB. The fields are named like the columns of the movies table."""
+
+    tmdb_id: int
+    is_tv: bool
+    title: str
+    original_title: str | None
+    overview: str | None
+    release_date: date | None
+    release_year: int | None
+    poster_url: str | None
+    backdrop_url: str | None
+    popularity: float
+    tmdb_rating: float | None
+    tmdb_votes: int
+    is_animation: bool
+    genre_ids: list[int]
+    original_language: str | None

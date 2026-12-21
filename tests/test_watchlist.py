@@ -92,3 +92,26 @@ async def test_lists_are_private(client: AsyncClient, register_and_login: Regist
 
     resp = await client.get("/api/v1/users/me/movies", headers=trinity)
     assert resp.json()["total"] == 0
+
+
+async def test_section_is_chosen_by_the_user(
+    client: AsyncClient, auth_headers: dict[str, str]
+) -> None:
+    movie_id = await create_movie(client, auth_headers)
+    url = f"/api/v1/users/me/movies/{movie_id}"
+
+    async def section(**data: object) -> str:
+        resp = await client.put(url, json=data, headers=auth_headers)
+        assert resp.status_code == 200, resp.text
+        result: str = resp.json()["section"]
+        return result
+
+    assert await section(status="want_to_watch") == "film"  # like in the catalog
+    assert await section(status="want_to_watch", section="anime") == "anime"
+    assert await section(status="watched", rating=9) == "anime"  # the choice is kept
+    page = (await client.get("/api/v1/users/me/movies", headers=auth_headers)).json()
+    assert page["items"][0]["section"] == "anime"
+    assert page["items"][0]["movie"]["kind"] == "film"
+
+    bad = {"status": "watched", "section": "opera"}
+    assert (await client.put(url, json=bad, headers=auth_headers)).status_code == 422

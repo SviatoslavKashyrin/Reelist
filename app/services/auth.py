@@ -50,17 +50,19 @@ class AuthService:
             raise AuthError("Incorrect login or password")
         if not user.is_active:
             raise AuthError("User is inactive")
-        return Token(access_token=create_access_token(user.id))
+        return Token(access_token=create_access_token(user.id, user.token_version))
 
     async def login_with_google(self, credential: str) -> Token:
-        """Sign in, creating an account the first time."""
+        """Sign in. The first time, connect the account with the same email or create a new one."""
         profile = await self._verify_google(credential)
         user = await self.users.get_by_google_id(profile.id)
+        password_removed = False
         if user is None:
-            # We never check that an email given at registration is real. Were the accounts joined
-            # by email alone, a stranger could register someone's address and share their account.
-            if await self.users.get_by_email_or_username(profile.email):
-                raise ConflictError("Sign in with your password to connect Google")
+            user = await self.users.get_by_email_or_username(profile.email)
+            if user is not None:
+                password_removed = user.has_password
+                await self._take_over(user, profile)
+        if user is None:
             user = await self.users.save(
                 User(
                     email=profile.email,
@@ -70,7 +72,25 @@ class AuthService:
             )
         if not user.is_active:
             raise AuthError("User is inactive")
-        return Token(access_token=create_access_token(user.id))
+        return Token(
+            access_token=create_access_token(user.id, user.token_version),
+            password_removed=password_removed,
+        )
+
+    async def _take_over(self, user: User, profile: GoogleUser) -> None:
+        """Give the account to the owner of its email.
+
+        We never check emails at registration, so a stranger could have registered this one.
+        Their password and open sessions must stop working.
+        """
+        if user.google_id is not None or not profile.owns_email:
+            raise ConflictError("Sign in with your password to connect Google")
+        if not user.is_active:
+            raise AuthError("User is inactive")
+        user.google_id = profile.id
+        user.hashed_password = None
+        user.token_version += 1
+        await self.users.save(user)
 
     async def connect_google(self, user: User, credential: str) -> User:
         profile = await self._verify_google(credential)

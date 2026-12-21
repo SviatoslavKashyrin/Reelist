@@ -14,6 +14,7 @@ ISSUERS = ["https://accounts.google.com", "accounts.google.com"]
 class GoogleUser(BaseModel):
     id: str  # never changes, unlike the email
     email: str
+    owns_email: bool  # Google runs this mailbox, so it surely belongs to the user right now
 
 
 class GoogleVerifier:
@@ -42,4 +43,7 @@ class GoogleVerifier:
             raise AuthError("Invalid Google credential") from exc
         if claims.get("email_verified") is not True:
             raise AuthError("Google email is not verified")
-        return GoogleUser(id=claims["sub"], email=claims["email"].lower())
+        email = claims["email"].lower()
+        # "hd": a Google Workspace domain. Any other address was only checked once, long ago.
+        owns_email = email.endswith("@gmail.com") or bool(claims.get("hd"))
+        return GoogleUser(id=claims["sub"], email=email, owns_email=owns_email)

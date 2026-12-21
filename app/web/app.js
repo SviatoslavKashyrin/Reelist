@@ -161,8 +161,9 @@ async function finishLogin(token) {
 async function loginWithGoogle({ credential }) {
   $("#auth-error").textContent = "";
   try {
-    const { access_token } = await api("/auth/google", { method: "POST", json: { credential } });
+    const { access_token, password_removed } = await api("/auth/google", { method: "POST", json: { credential } });
     await finishLogin(access_token);
+    if (password_removed) toast("Google подключён. Старый пароль отключён, новый можно создать в настройках");
   } catch (error) {
     if (error.status === 409) {
       openAuth(false, afterLogin);

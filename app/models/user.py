@@ -19,6 +19,8 @@ class User(TimestampMixin, Base):
     google_id: Mapped[str | None] = mapped_column(String(255), unique=True)
     avatar_key: Mapped[str | None] = mapped_column(String(50), unique=True)
     avatar: Mapped[bytes | None] = mapped_column(deferred=True)  # WebP, loaded only when shown
+    # Goes up to sign out every session: a token works only with the version it was made with.
+    token_version: Mapped[int] = mapped_column(default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(default=True)
 
     movies: Mapped[list["UserMovie"]] = relationship(

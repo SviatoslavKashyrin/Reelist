@@ -72,7 +72,7 @@ docker compose exec api python -m app.seed          # no key: 30 movies without 
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 
-For the "Sign in with Google" button create an OAuth client of type *Web application* in [Google Cloud](https://console.cloud.google.com/auth/clients), add `http://localhost:8000` and `http://localhost` to its JavaScript origins, and put the client ID in `.env` as `GOOGLE_CLIENT_ID`. Without it the button is hidden.
+For the "Sign in with Google" button create an OAuth client of type *Web application* in [Google Cloud](https://console.cloud.google.com/auth/clients), add `http://localhost:8000` and `http://localhost` to its JavaScript origins, and put the client ID in `.env` as `GOOGLE_CLIENT_ID`. Without it the button is hidden. An existing account with the same Gmail or Google Workspace address is connected on the first Google sign-in; its old password stops working, because emails are not verified at registration.
 
 ## Development
 

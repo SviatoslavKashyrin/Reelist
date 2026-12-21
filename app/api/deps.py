@@ -71,11 +71,12 @@ async def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    user_id = decode_access_token(token)
-    if user_id is None or not user_id.isdigit():
+    decoded = decode_access_token(token)
+    if decoded is None or not decoded[0].isdigit():
         raise credentials_error
+    user_id, version = decoded
     user = await UserRepository(session).get(int(user_id))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.token_version != version:
         raise credentials_error
     return user
 

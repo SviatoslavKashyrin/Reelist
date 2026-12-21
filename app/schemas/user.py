@@ -45,3 +45,4 @@ class AuthConfig(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    password_removed: bool = False  # Google was connected, and the old password was dropped

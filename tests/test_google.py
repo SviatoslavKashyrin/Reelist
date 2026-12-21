@@ -93,6 +93,32 @@ async def test_account_with_password_is_connected_only_by_its_owner(
     assert (await client.put(connect, json=other, headers=auth_headers)).status_code == 409
 
 
+@pytest.mark.parametrize("claims", [{"email": "Neo@gmail.com"}, {"hd": "example.com"}])
+async def test_owner_of_the_email_gets_the_account(
+    client: AsyncClient, auth_headers: dict[str, str], claims: dict[str, Any]
+) -> None:
+    email = claims.get("email", "neo@example.com").lower()
+    data = {"email": email, "username": "neo"}
+    resp = await client.put("/api/v1/users/me", json=data, headers=auth_headers)
+    old_id = resp.json()["id"]
+
+    resp = await client.post(URL, json=credential(**claims))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["password_removed"] is True
+    user = await me(client, resp.json()["access_token"])
+    assert (user["id"], user["has_password"]) == (old_id, False)
+
+    # Whoever registered the address without owning it is out: both the session and the password.
+    assert (await client.get("/api/v1/users/me", headers=auth_headers)).status_code == 401
+    login = {"username": "neo", "password": "follow-the-rabbit"}
+    assert (await client.post("/api/v1/auth/login", data=login)).status_code == 401
+
+    again = await client.post(URL, json=credential(**claims))
+    assert again.json()["password_removed"] is False
+    other = await client.post(URL, json=credential(sub="google-2", **claims))
+    assert other.status_code == 409
+
+
 async def test_bad_credentials(client: AsyncClient) -> None:
     for bad in (
         {"credential": "garbage"},

@@ -19,8 +19,11 @@ async def auth_config(google: GoogleDep) -> AuthConfig:
 async def google_login(data: GoogleCredential, service: AuthServiceDep) -> Token:
     """Sign in or register with the token from the Google button.
 
-    409: the email belongs to an account with a password. Sign in to it, then connect Google
-    with `PUT /users/me/google`.
+    An account with the same Gmail or Google Workspace address is connected at once. Its password
+    and other sessions stop working.
+
+    409: Google cannot vouch for this email now, or the account has another Google. Sign in with
+    the password, then connect Google with `PUT /users/me/google`.
     """
     return await service.login_with_google(data.credential)
 

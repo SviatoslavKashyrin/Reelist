@@ -101,7 +101,17 @@ section { margin-top: 44px; }
 .score.good { background: var(--good); }
 .score.bad { background: var(--bad); }
 .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
-.tabs:has(+ .tabs) { margin-bottom: 12px; }
+/* Section pages: the order is plain text next to the title, genres are pills below. */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 32px; margin: 36px 0 20px; border-bottom: 1px solid var(--line); }
+.page-head .page-title { margin: 0; padding-block: 10px; }
+.sorts { gap: 24px; margin: 0; align-self: flex-end; }
+.sorts .btn { padding: 10px 0; margin-bottom: -1px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.sorts .btn:hover { color: var(--text); }
+.sorts .btn.primary { border-color: var(--accent); color: var(--text); }
+.genres { gap: 8px; margin-bottom: 28px; }
+.genres .btn { padding: 5px 14px; border-color: transparent; border-radius: 999px; font-size: 15px; font-weight: 400; }
+.genres .btn:hover { border-color: var(--muted); }
+.genres .btn.primary { border-color: var(--accent); font-weight: 600; }
 .empty { padding: 48px 24px; border: 1px dashed var(--line); border-radius: 12px; display: grid; gap: 14px; justify-items: center; text-align: center; }
 .more { display: block; margin: 32px auto 0; }
 main { padding-bottom: 72px; min-height: 80vh; }
@@ -175,6 +185,9 @@ dialog::backdrop { background: rgb(4 8 9 / .75); }
   nav { order: 4; }
   .account { margin-left: auto; }
   nav .menu { left: 0; right: auto; }
+  .sorts { gap: 20px; }
+  .genres { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 4px 16px 10px; scrollbar-width: none; }
+  .genres .btn { flex: none; }
   .slide { min-height: 400px; padding: 28px 20px 64px; }
   .arrow { top: auto; bottom: 8px; translate: none; width: 44px; height: 40px; }
   .row { grid-auto-columns: 142px; gap: 14px; }

@@ -42,7 +42,7 @@ A request flows **router → service → repository → DB**. Each layer depends
 ## Data model
 
 - `users`: users
-- `movies`: the shared movie catalog (loaded from TMDB, linked by `tmdb_id`)
+- `movies`: the shared catalog of movies and series (loaded from TMDB, linked by `tmdb_id` + `is_tv`)
 - `user_movies`: a user ↔ movie link with `status` (`want_to_watch` / `watched`), `rating` (1–10) and `watched_at`
 
 ## Quick start
@@ -63,7 +63,7 @@ uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 ```
 
-Fill the catalog from [TMDB](https://www.themoviedb.org/settings/api): put `TMDB_API_KEY` in `.env`, then run the import. Run it again any time to refresh ratings and new releases. Search also adds what it finds on TMDB.
+Fill the catalog from [TMDB](https://www.themoviedb.org/settings/api): put `TMDB_API_KEY` in `.env`, then run the import. Run it again any time to refresh ratings and new releases. Search and the catalog sections (films, series, cartoons, anime) also add what they show from TMDB.
 
 ```bash
 docker compose exec api python -m app.tmdb_import   # or: uv run python -m app.tmdb_import
@@ -98,7 +98,7 @@ uv run alembic upgrade head
 | GET | `/api/v1/users/me/movies?status=` | My lists |
 | PUT | `/api/v1/users/me/movies/{movie_id}` | Add / change status and rating |
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
-| GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `cartoon` |
+| GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `series`, `cartoon`, `anime`; `genre=` e.g. `comedy` |
 | GET | `/api/v1/movies/{id}` | One movie |
 | GET | `/api/v1/movies/{id}/details` | Genres, director, cast, trailer |
 | GET | `/api/v1/actors?q=&page=` | Popular actors, or search by name |

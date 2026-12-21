@@ -22,7 +22,15 @@ MATRIX = {
 
 
 def use_tmdb(app: FastAPI, handler: Callable[[httpx.Request], httpx.Response]) -> None:
-    client = TmdbClient("secret-key", transport=httpx.MockTransport(handler))
+    """Answer TMDB requests with `handler`. Search finds no series: tests here are about movies."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        response = handler(request)
+        if request.url.path == "/3/search/tv" and response.status_code == 200:
+            return httpx.Response(200, json={"results": []})
+        return response
+
+    client = TmdbClient("secret-key", transport=httpx.MockTransport(answer))
     app.dependency_overrides[get_tmdb_client] = lambda: client
 
 
@@ -74,13 +82,3 @@ async def test_sorting(app: FastAPI, client: AsyncClient) -> None:
     assert (await ids("popular"))[0] == 2
     assert await ids("new") == [3, 2, 603, 5]  # not released yet: hidden
     assert await ids("top") == [603, 2]  # too few votes: hidden
-
-
-async def test_films_and_cartoons_are_separate(app: FastAPI, client: AsyncClient) -> None:
-    movies = [{**MATRIX, "genre_ids": [28, 878]}, {**MATRIX, "id": 2, "genre_ids": [16, 28]}]
-    use_tmdb(app, lambda _: httpx.Response(200, json={"results": movies}))
-    await client.get("/api/v1/movies", params={"q": "matrix"})
-
-    for params, expected in (({}, {603, 2}), ({"kind": "film"}, {603}), ({"kind": "cartoon"}, {2})):
-        resp = await client.get("/api/v1/movies", params={"sort": "top", **params})
-        assert {m["tmdb_id"] for m in resp.json()["items"]} == expected

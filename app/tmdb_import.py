@@ -1,10 +1,11 @@
-"""Load popular, new and top rated movies from TMDB:  python -m app.tmdb_import
+"""Load popular, new and top rated movies and series from TMDB:  python -m app.tmdb_import
 
 Run it again any time to refresh ratings and get new releases.
 """
 
 import asyncio
 
+from app.core.catalog import MovieKind, MovieSort
 from app.core.config import settings
 from app.db.session import SessionFactory, engine
 from app.repositories.movie import MovieRepository
@@ -12,7 +13,7 @@ from app.schemas.movie import TmdbMovie
 from app.services.tmdb import MovieList, TmdbClient, TmdbError
 
 PAGES: dict[MovieList, int] = {"popular": 8, "now_playing": 5, "top_rated": 12}  # 20 movies each
-CARTOON_PAGES: dict[MovieList, int] = {"popular": 5, "now_playing": 3, "top_rated": 5}
+SECTION_PAGES = {MovieSort.POPULAR: 5, MovieSort.NEW: 3, MovieSort.TOP: 5}
 
 
 async def link_existing(movies: MovieRepository, tmdb: TmdbClient) -> int:
@@ -32,9 +33,9 @@ async def link_existing(movies: MovieRepository, tmdb: TmdbClient) -> int:
     return linked
 
 
-async def fill_kind(movies: MovieRepository, tmdb: TmdbClient) -> None:
-    """Movies saved before we stored film/cartoon and not in today's lists: ask one by one."""
-    for tmdb_id in await movies.tmdb_ids_without_kind():
+async def fill_genres(movies: MovieRepository, tmdb: TmdbClient) -> None:
+    """Movies saved before we stored genres and not in today's lists: ask one by one."""
+    for tmdb_id in await movies.tmdb_ids_without_genres():
         try:
             movie = await tmdb.get(tmdb_id)
         except TmdbError:
@@ -47,15 +48,17 @@ async def run(tmdb: TmdbClient) -> tuple[int, int]:
     async with SessionFactory() as session:
         movies = MovieRepository(session)
         linked = await link_existing(movies, tmdb)
-        found: dict[int, TmdbMovie] = {}
+        found: dict[tuple[int, bool], TmdbMovie] = {}
         for name, pages in PAGES.items():
             for page in range(1, pages + 1):
-                found |= {m.tmdb_id: m for m in await tmdb.list_movies(name, page)}
-        for name, pages in CARTOON_PAGES.items():
-            for page in range(1, pages + 1):
-                found |= {m.tmdb_id: m for m in await tmdb.list_cartoons(name, page)}
+                found |= {(m.tmdb_id, m.is_tv): m for m in await tmdb.list_movies(name, page)}
+        for kind in (MovieKind.SERIES, MovieKind.CARTOON, MovieKind.ANIME):
+            for sort, pages in SECTION_PAGES.items():
+                for page in range(1, pages + 1):
+                    section, _ = await tmdb.discover(kind, sort, page=page)
+                    found |= {(m.tmdb_id, m.is_tv): m for m in section}
         await movies.upsert_from_tmdb(list(found.values()))
-        await fill_kind(movies, tmdb)
+        await fill_genres(movies, tmdb)
         await session.commit()
     await engine.dispose()
     return linked, len(found)

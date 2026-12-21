@@ -51,8 +51,8 @@ function toast(message) {
   toastTimer = setTimeout(() => ($("#toast").textContent = ""), 3500);
 }
 
-const findMovies = ({ q, sort = "popular", kind, limit, offset = 0 }) =>
-  api(`/movies?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), sort, limit, offset })}`);
+const findMovies = ({ q, sort = "popular", kind, genre, limit, offset = 0 }) =>
+  api(`/movies?${new URLSearchParams({ ...(q && { q }), ...(kind && { kind }), ...(genre && { genre }), sort, limit, offset })}`);
 
 /* ---------- session ---------- */
 
@@ -217,7 +217,7 @@ function card(movie, note) {
     el("button", { class: "open", onclick: () => openMovie(movie) },
       art(movie),
       el("h3", {}, movie.title),
-      el("small", {}, [movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ")),
+      el("small", {}, [movie.is_tv && "Сериал", movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ")),
       note ? el("small", { class: "note" }, note) : null,
     ),
     el("button", {
@@ -262,7 +262,7 @@ function actions(movie) {
   );
 }
 
-const subtitle = (movie) => [movie.original_title, movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ");
+const subtitle = (movie) => [movie.original_title, movie.is_tv && "сериал", movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ");
 
 function hero(movies) {
   const box = el("div", { class: "hero", role: "group", "aria-label": "Подборка фильмов" });
@@ -323,14 +323,15 @@ async function loadExtras(movie, extras) {
     extras.replaceChildren(el("p", { class: "muted" }, "Не удалось загрузить актёров и трейлер. "), retry);
     return;
   }
-  const { genres, runtime, directors, cast, trailer_youtube_id: trailer } = details;
+  const { genres, runtime, seasons, directors, creators, cast, trailer_youtube_id: trailer } = details;
   const hours = Math.floor(runtime / 60);
   const length = runtime && [hours && `${hours} ч`, runtime % 60 && `${runtime % 60} мин`].filter(Boolean).join(" ");
-  const facts = [genres.join(", "), length].filter(Boolean).join(" · ");
-  const people = directors.flatMap((d, i) => [i ? ", " : "", el("a", { href: `#/actor/${d.id}` }, d.name)]);
+  const facts = [genres.join(", "), seasons && `Сезонов: ${seasons}`, length].filter(Boolean).join(" · ");
+  const people = (list) => list.flatMap((d, i) => [i ? ", " : "", el("a", { href: `#/actor/${d.id}` }, d.name)]);
   extras.replaceChildren(...[
     facts && el("p", {}, facts),
-    directors.length && el("p", {}, directors.length > 1 ? "Режиссёры: " : "Режиссёр: ", people),
+    directors.length && el("p", {}, directors.length > 1 ? "Режиссёры: " : "Режиссёр: ", people(directors)),
+    creators.length && el("p", {}, creators.length > 1 ? "Создатели: " : "Создатель: ", people(creators)),
     trailer && trailerBox(movie, trailer),
     cast.length && el("h3", {}, "В ролях"),
     cast.length && el("div", { class: "cast" }, cast.map((person) =>
@@ -414,35 +415,59 @@ async function homePage() {
   ];
 }
 
-const SORTS = { popular: "Популярные", new: "Новинки", top: "Лучшие", title: "По алфавиту" };
+const SECTION_SORTS = { popular: "Популярные", new: "Новинки", top: "Лучшие" };
+const SORTS = { ...SECTION_SORTS, title: "По алфавиту" };
 
-const KINDS = { "": "Все", film: "Фильмы", cartoon: "Мультфильмы" };
+const KINDS = { film: "Фильмы", series: "Сериалы", cartoon: "Мультфильмы", anime: "Аниме" };
 
-async function moviesPage(q, sortArg, kindArg) {
-  const sort = Object.hasOwn(SORTS, sortArg) ? sortArg : "popular";
+const GENRES = {
+  action: "Боевик", adventure: "Приключения", comedy: "Комедия", drama: "Драма", romance: "Мелодрама",
+  fantasy: "Фэнтези", scifi: "Фантастика", horror: "Ужасы", thriller: "Триллер", mystery: "Детектив",
+  crime: "Криминал", family: "Семейный", kids: "Детский", history: "История", war: "Военный",
+  western: "Вестерн", music: "Музыка", documentary: "Документальный", reality: "Реалити-шоу", soap: "Мыльная опера",
+};
+// Series have their own genres on TMDB: some are missing there and some are joint.
+const JOINT_GENRES = { action: "Боевик и приключения", scifi: "Фантастика и фэнтези", war: "Война и политика" };
+const KIND_GENRES = {
+  film: ["action", "adventure", "comedy", "drama", "romance", "fantasy", "scifi", "horror", "thriller", "mystery", "crime", "family", "history", "war", "western", "music", "documentary"],
+  series: ["action", "comedy", "drama", "scifi", "mystery", "crime", "family", "kids", "war", "western", "documentary", "reality", "soap"],
+  cartoon: ["action", "adventure", "comedy", "drama", "romance", "fantasy", "scifi", "horror", "mystery", "crime", "family", "music"],
+  anime: ["action", "adventure", "comedy", "drama", "romance", "fantasy", "scifi", "horror", "thriller", "mystery", "crime", "family", "music"],
+};
+
+async function moviesPage(q, sortArg, kindArg, genreArg) {
   const kind = Object.hasOwn(KINDS, kindArg) ? kindArg : "";
-  const first = await findMovies({ q, sort, kind, limit: PAGE });
-  const title = pageTitle(q ? `Поиск: ${q}` : "Все фильмы");
-  // Two independent switches: changing one keeps the other.
-  const link = (newSort, newKind) => `#/movies/${newSort}/${newKind}`;
-  const switcher = (label, options, selected, href) =>
-    el("div", { class: "tabs", role: "group", "aria-label": label }, Object.entries(options).map(([key, text]) => {
+  const genre = kind && KIND_GENRES[kind].includes(genreArg) ? genreArg : "";
+  // A section is loaded from TMDB page by page, so it has no alphabetical order.
+  const sorts = kind ? SECTION_SORTS : SORTS;
+  const sort = Object.hasOwn(sorts, sortArg) ? sortArg : "popular";
+  const first = await findMovies({ q, sort, kind, genre, limit: PAGE });
+  const link = (newSort, newGenre) => `#/movies/${[newSort, kind, newGenre].filter(Boolean).join("/")}`;
+  const switcher = (label, options, selected, href, className = "") =>
+    el("div", { class: `tabs ${className}`, role: "group", "aria-label": label }, Object.entries(options).map(([key, text]) => {
       const current = key === selected;
-      // Read the address on click: the page for a quick previous click may still be loading.
+      // Two independent switches: changing one keeps the other. Read the address on click:
+      // the page for a quick previous click may still be loading.
       const onclick = (event) => {
-        const [, , nowSort = "popular", nowKind = ""] = location.hash.split("/");
-        event.currentTarget.href = href(key, nowSort || "popular", nowKind);
+        const [, page, nowSort, nowKind = "", nowGenre] = location.hash.split("/");
+        if (page === "movies" && nowKind === kind) event.currentTarget.href = href(key, nowSort || "popular", nowGenre);
       };
-      const props = { class: `btn ${current ? "primary" : ""}`, href: href(key, sort, kind), onclick, "aria-current": current ? "page" : null };
+      const props = { class: `btn ${current ? "primary" : ""}`, href: href(key, sort, genre), onclick, "aria-current": current ? "page" : null };
       return el("a", props, text);
     }));
+  const genreNames = kind && Object.fromEntries([["", "Все жанры"], ...KIND_GENRES[kind].map((key) =>
+    [key, (kind === "series" && JOINT_GENRES[key]) || GENRES[key]])]);
+  const heading = pageTitle(q ? `Поиск: ${q}` : KINDS[kind] ?? "Весь каталог");
+  const title = q ? heading : el("div", { class: "page-head" }, heading,
+    switcher("Порядок", sorts, sort, (key, _, nowGenre) => link(key, nowGenre), "sorts"));
   const tabs = q ? [] : [
-    switcher("Тип", KINDS, kind, (key, nowSort) => link(nowSort, key)),
-    switcher("Порядок", SORTS, sort, (key, _, nowKind) => link(key, nowKind)),
+    kind
+      ? switcher("Жанр", genreNames, genre, (key, nowSort) => link(nowSort, key), "genres")
+      : switcher("Раздел", KINDS, kind, (key) => `#/movies/popular/${key}`),
   ];
   if (!first.total) {
     if (!q) return [title, ...tabs, empty("Здесь пока ничего нет.")];
-    const all = el("a", { class: "btn", href: "#/movies" }, "Все фильмы");
+    const all = el("a", { class: "btn", href: "#/movies" }, "Весь каталог");
     return [title, empty("Ничего не нашлось. Попробуйте другое название.", all)];
   }
   const list = grid(first.items);
@@ -452,7 +477,7 @@ async function moviesPage(q, sortArg, kindArg) {
     onclick: async () => {
       more.disabled = true;
       try {
-        const page = await findMovies({ q, sort, kind, limit: PAGE, offset: shown });
+        const page = await findMovies({ q, sort, kind, genre, limit: PAGE, offset: shown });
         list.append(...page.items.map((m) => card(m)));
         shown += page.items.length;
         more.hidden = shown >= page.total || !page.items.length;
@@ -683,9 +708,9 @@ function renderAccount() {
 
 async function render({ keepPlace = false } = {}) {
   const id = ++renderId;
-  const [page = "", arg = "", arg2 = ""] = location.hash.replace(/^#\/?/, "").split("/");
+  const [page = "", arg = "", arg2 = "", arg3 = ""] = location.hash.replace(/^#\/?/, "").split("/");
   renderAccount();
-  const section = { movies: "movies", actors: "actors", actor: "actors" }[page];
+  const section = { movies: Object.hasOwn(KINDS, arg2) ? arg2 : "movies", actors: "actors", actor: "actors" }[page];
   document.querySelectorAll("[data-nav]").forEach((a) => {
     if (a.dataset.nav === section || (section && a.dataset.nav === "catalog")) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -701,7 +726,7 @@ async function render({ keepPlace = false } = {}) {
     else if (page === "actor") content = await actorPage(arg);
     else if (page === "profile") content = profilePage();
     else if (page === "settings") content = settingsPage();
-    else if (page === "movies" || q) content = await moviesPage(q, page === "movies" ? arg : "", arg2);
+    else if (page === "movies" || q) content = await moviesPage(q, page === "movies" ? arg : "", page === "movies" ? arg2 : "", arg3);
     else content = await homePage();
   } catch {
     const retry = el("button", { class: "btn", onclick: () => render() }, "Повторить");

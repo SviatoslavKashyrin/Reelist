@@ -3,8 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 
 from app.api.deps import CurrentUser, MovieServiceDep
+from app.core.catalog import Genre, MovieKind, MovieSort
 from app.schemas.common import Page
-from app.schemas.movie import MovieCreate, MovieKind, MovieRead, MovieSort
+from app.schemas.movie import MovieCreate, MovieRead
 from app.schemas.movie_details import MovieDetails
 
 router = APIRouter(prefix="/movies", tags=["movies"])
@@ -16,10 +17,12 @@ async def search_movies(
     q: Annotated[str | None, Query(max_length=100, description="Search by title")] = None,
     sort: MovieSort = MovieSort.TITLE,
     kind: MovieKind | None = None,
+    genre: Genre | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> Page[MovieRead]:
-    return await service.search(q, limit, offset, sort, kind)
+    """With `kind` and without `q` this is all TMDB has in that section, not only our catalog."""
+    return await service.search(q, limit, offset, sort, kind, genre)
 
 
 @router.get("/{movie_id}", response_model=MovieRead)

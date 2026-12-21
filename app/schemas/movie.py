@@ -1,19 +1,6 @@
-import enum
 from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
-
-
-class MovieSort(enum.StrEnum):
-    TITLE = "title"
-    POPULAR = "popular"
-    NEW = "new"  # already released, latest first
-    TOP = "top"  # best TMDB rating among movies with enough votes
-
-
-class MovieKind(enum.StrEnum):
-    FILM = "film"
-    CARTOON = "cartoon"
 
 
 class MovieBase(BaseModel):
@@ -33,6 +20,7 @@ class MovieRead(MovieBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    is_tv: bool
     release_year: int | None  # no range check: TMDB has films from 1874
     backdrop_url: str | None
     release_date: date | None
@@ -42,9 +30,10 @@ class MovieRead(MovieBase):
 
 
 class TmdbMovie(BaseModel):
-    """A movie from TMDB. The fields are named like the columns of the movies table."""
+    """A movie or a series from TMDB. The fields are named like the columns of the movies table."""
 
     tmdb_id: int
+    is_tv: bool
     title: str
     original_title: str | None
     overview: str | None
@@ -56,3 +45,5 @@ class TmdbMovie(BaseModel):
     tmdb_rating: float | None
     tmdb_votes: int
     is_animation: bool
+    genre_ids: list[int]
+    original_language: str | None

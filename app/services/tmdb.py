@@ -1,10 +1,22 @@
 """Client for The Movie Database (https://developer.themoviedb.org)."""
 
+import asyncio
 from datetime import date
 from typing import Any, Literal
 
 import httpx
 
+from app.core.catalog import (
+    ANIMATION_GENRE,
+    ANIME_LANGUAGE,
+    GENRE_IDS,
+    MIN_VOTES_FOR_NEW,
+    NOT_SERIES_GENRES,
+    Genre,
+    MovieKind,
+    MovieSort,
+    min_votes_for_top,
+)
 from app.schemas.actor import ActorDetails, ActorRead, TmdbRole
 from app.schemas.movie import TmdbMovie
 from app.schemas.movie_details import CastMember, MovieDetails
@@ -12,7 +24,9 @@ from app.schemas.movie_details import CastMember, MovieDetails
 API_URL = "https://api.themoviedb.org/3"
 IMAGE_URL = "https://image.tmdb.org/t/p"
 
-ANIMATION_GENRE = 16
+PAGE_SIZE = 20
+MAX_PAGE = 500  # TMDB refuses to go further
+ANIME_KEYWORD = 210024
 CAST_SIZE = 20
 
 MovieList = Literal["popular", "now_playing", "top_rated"]
@@ -43,22 +57,67 @@ class TmdbClient:
             params["year"] = year
         return await self._movies("/search/movie", params)
 
+    async def search_series(self, query: str) -> list[TmdbMovie]:
+        params: dict[str, str | int] = {"query": query, "include_adult": "false"}
+        return _parse_list(await self._get("/search/tv", params), is_tv=True)
+
     async def list_movies(self, name: MovieList, page: int = 1) -> list[TmdbMovie]:
         return await self._movies(f"/movie/{name}", {"page": page})
 
-    async def list_cartoons(self, name: MovieList, page: int = 1) -> list[TmdbMovie]:
-        """The same lists, but animation only: TMDB has no ready-made ones."""
-        filters: dict[MovieList, dict[str, str | int]] = {
-            "popular": {"sort_by": "popularity.desc"},
-            "now_playing": {
-                "sort_by": "primary_release_date.desc",
-                "primary_release_date.lte": date.today().isoformat(),
-                "vote_count.gte": 10,
-            },
-            "top_rated": {"sort_by": "vote_average.desc", "vote_count.gte": 1000},
-        }
-        params = {"with_genres": ANIMATION_GENRE, "page": page, **filters[name]}
-        return await self._movies("/discover/movie", params)
+    async def discover(
+        self, kind: MovieKind, sort: MovieSort, genre: Genre | None = None, page: int = 1
+    ) -> tuple[list[TmdbMovie], int]:
+        """One page of a catalog section, and how many titles the section has.
+
+        Cartoons and anime consist of movies and series, which TMDB only lists separately,
+        so for them a page holds one page of each.
+        """
+        sources = {MovieKind.FILM: [False], MovieKind.SERIES: [True]}.get(kind, [False, True])
+        movie_genre, tv_genre = GENRE_IDS[genre] if genre else (None, None)
+        lists = []
+        for is_tv in sources:
+            genre_id = tv_genre if is_tv else movie_genre
+            if genre and genre_id is None:
+                continue  # e.g. there are no horror series on TMDB, only movies
+            lists.append(self._discover(is_tv, kind, sort, genre, genre_id, page))
+        results = await asyncio.gather(*lists)
+        return [m for movies, _ in results for m in movies], sum(total for _, total in results)
+
+    async def _discover(
+        self,
+        is_tv: bool,
+        kind: MovieKind,
+        sort: MovieSort,
+        genre: Genre | None,
+        genre_id: int | None,
+        page: int,
+    ) -> tuple[list[TmdbMovie], int]:
+        released = "first_air_date" if is_tv else "primary_release_date"
+        params: dict[str, str | int] = {"page": page, "include_adult": "false"}
+        match sort:
+            case MovieSort.NEW:
+                params["sort_by"] = f"{released}.desc"
+                params[f"{released}.lte"] = date.today().isoformat()
+                params["vote_count.gte"] = MIN_VOTES_FOR_NEW
+            case MovieSort.TOP:
+                params["sort_by"] = "vote_average.desc"
+                params["vote_count.gte"] = min_votes_for_top(kind, genre)
+            case _:
+                params["sort_by"] = "popularity.desc"
+        genres = [genre_id] if genre_id else []
+        if kind in (MovieKind.CARTOON, MovieKind.ANIME):
+            genres.append(ANIMATION_GENRE)
+        else:
+            unwanted = [ANIMATION_GENRE, *(NOT_SERIES_GENRES if is_tv else [])]
+            params["without_genres"] = ",".join(map(str, unwanted))  # here it means "or"
+        if genres:
+            params["with_genres"] = ",".join(map(str, genres))  # a comma means "and"
+        if kind == MovieKind.ANIME:
+            params["with_original_language"] = ANIME_LANGUAGE
+        elif kind == MovieKind.CARTOON:
+            params["without_keywords"] = ANIME_KEYWORD  # TMDB cannot exclude a language
+        data = await self._get(f"/discover/{'tv' if is_tv else 'movie'}", params)
+        return _parse_list(data, is_tv), min(data["total_results"], MAX_PAGE * PAGE_SIZE)
 
     async def get(self, tmdb_id: int) -> TmdbMovie | None:
         item = await self._get(f"/movie/{tmdb_id}", {})
@@ -106,35 +165,36 @@ class TmdbClient:
         )
         return actor, newest_first
 
-    async def get_details(self, tmdb_id: int) -> MovieDetails:
+    async def get_details(self, tmdb_id: int, is_tv: bool = False) -> MovieDetails:
         language = self.language.split("-")[0]
+        # The plain "credits" of a series cover only its last season.
+        credits_key = "aggregate_credits" if is_tv else "credits"
         params: dict[str, str | int] = {
-            "append_to_response": "credits,videos",
+            "append_to_response": f"{credits_key},videos",
             "include_video_language": f"{language},en",
         }
-        data = await self._get(f"/movie/{tmdb_id}", params)
+        data = await self._get(f"/{'tv' if is_tv else 'movie'}/{tmdb_id}", params)
         cast: dict[int, CastMember] = {}
-        for person in data["credits"]["cast"]:
+        for person in data[credits_key]["cast"]:
             if len(cast) < CAST_SIZE and person["id"] not in cast and not person.get("adult"):
                 cast[person["id"]] = CastMember(
-                    **_parse_person(person).model_dump(), character=person.get("character") or None
+                    **_parse_person(person).model_dump(), character=_character(person)
                 )
-        crew = data["credits"]["crew"]
+        # A long series has dozens of directors, so for series we show the creators instead.
+        crew = [] if is_tv else data[credits_key]["crew"]
+        runtime = next(iter(data.get("episode_run_time") or []), None) or data.get("runtime")
         return MovieDetails(
             genres=[genre["name"] for genre in data.get("genres", [])],
-            runtime=data.get("runtime") or None,
+            runtime=runtime or None,
+            seasons=data.get("number_of_seasons") or None,
             directors=[_parse_person(p) for p in crew if p.get("job") == "Director"],
+            creators=[_parse_person(p) for p in data.get("created_by", [])],
             cast=list(cast.values()),
             trailer_youtube_id=_best_trailer(data["videos"]["results"], language),
         )
 
     async def _movies(self, path: str, params: dict[str, str | int]) -> list[TmdbMovie]:
-        # Entries without a poster are mostly empty stubs.
-        return [
-            _parse(item)
-            for item in (await self._get(path, params))["results"]
-            if item.get("poster_path") and not item.get("adult") and not item.get("softcore")
-        ]
+        return _parse_list(await self._get(path, params))
 
     async def _get(self, path: str, params: dict[str, str | int]) -> dict[str, Any]:
         try:
@@ -166,6 +226,12 @@ def _best_trailer(videos: list[dict[str, Any]], language: str) -> str | None:
     return key
 
 
+def _character(person: dict[str, Any]) -> str | None:
+    # A series lists all the roles of a person, the longest first.
+    roles = person.get("roles") or [person]
+    return roles[0].get("character") or None
+
+
 def _parse_person(item: dict[str, Any]) -> ActorRead:
     photo = item.get("profile_path")
     return ActorRead(
@@ -176,8 +242,20 @@ def _parse_person(item: dict[str, Any]) -> ActorRead:
     )
 
 
-def _parse(item: dict[str, Any]) -> TmdbMovie:
-    released = date.fromisoformat(item["release_date"]) if item.get("release_date") else None
+def _parse_list(data: dict[str, Any], is_tv: bool = False) -> list[TmdbMovie]:
+    # Entries without a poster are mostly empty stubs.
+    return [
+        _parse(item, is_tv)
+        for item in data["results"]
+        if item.get("poster_path") and not item.get("adult") and not item.get("softcore")
+    ]
+
+
+def _parse(item: dict[str, Any], is_tv: bool = False) -> TmdbMovie:
+    release_date = item.get("first_air_date" if is_tv else "release_date")
+    released = date.fromisoformat(release_date) if release_date else None
+    title: str = item["name" if is_tv else "title"]
+    original_title: str = item.get("original_name" if is_tv else "original_title") or ""
     backdrop = item.get("backdrop_path")
     poster = item.get("poster_path")
     # Lists have "genre_ids", a single movie has full "genres".
@@ -185,8 +263,9 @@ def _parse(item: dict[str, Any]) -> TmdbMovie:
     votes = item.get("vote_count") or 0
     return TmdbMovie(
         tmdb_id=item["id"],
-        title=item["title"][:255],
-        original_title=(item.get("original_title") or "")[:255] or None,
+        is_tv=is_tv,
+        title=title[:255],
+        original_title=original_title[:255] or None,
         overview=item.get("overview") or None,
         release_date=released,
         release_year=released.year if released else None,
@@ -196,4 +275,6 @@ def _parse(item: dict[str, Any]) -> TmdbMovie:
         tmdb_rating=item.get("vote_average") if votes else None,
         tmdb_votes=votes,
         is_animation=ANIMATION_GENRE in genres,
+        genre_ids=genres,
+        original_language=item.get("original_language"),
     )

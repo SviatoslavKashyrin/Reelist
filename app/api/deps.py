@@ -17,6 +17,7 @@ from app.repositories.user_movie import UserMovieRepository
 from app.services.actor import ActorService
 from app.services.auth import AuthService
 from app.services.avatar import AvatarService
+from app.services.collection import CollectionService
 from app.services.google import GoogleVerifier
 from app.services.movie import MovieService
 from app.services.tmdb import TmdbClient
@@ -59,6 +60,10 @@ def get_actor_service(session: SessionDep, tmdb: TmdbDep) -> ActorService:
     return ActorService(MovieRepository(session), tmdb)
 
 
+def get_collection_service(session: SessionDep, tmdb: TmdbDep) -> CollectionService:
+    return CollectionService(MovieRepository(session), tmdb)
+
+
 def get_user_movie_service(session: SessionDep) -> UserMovieService:
     return UserMovieService(UserMovieRepository(session), MovieRepository(session))
 
@@ -85,5 +90,6 @@ AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 AvatarServiceDep = Annotated[AvatarService, Depends(get_avatar_service)]
 MovieServiceDep = Annotated[MovieService, Depends(get_movie_service)]
 ActorServiceDep = Annotated[ActorService, Depends(get_actor_service)]
+CollectionServiceDep = Annotated[CollectionService, Depends(get_collection_service)]
 UserMovieServiceDep = Annotated[UserMovieService, Depends(get_user_movie_service)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

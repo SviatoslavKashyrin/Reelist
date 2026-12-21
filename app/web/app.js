@@ -252,7 +252,7 @@ async function change(action) {
   try {
     await action();
     // At once, so that a quick second click does not act on the old state.
-    document.querySelectorAll(".card").forEach((node) => node.redraw?.());
+    document.querySelectorAll(".card, .progress").forEach((node) => node.redraw?.());
     // Only these pages consist of the user's lists. The others stay as they are, with everything
     // loaded by "Показать ещё".
     if (!["", "list", "profile"].includes(location.hash.split("/")[1] ?? "")) return;
@@ -283,7 +283,7 @@ function art(movie, className = "", label = true, image = movie.poster_url) {
 const tmdbScore = (movie) => (movie.tmdb_rating ? `TMDB ${movie.tmdb_rating.toFixed(1)}` : null);
 const scoreClass = (n) => (n >= 8 ? "good" : n <= 4 ? "bad" : "");
 
-function card(movie, note) {
+function card(movie, note, place) {
   const entry = state.list.get(movie.id);
   const mark = (status, sign, text) => {
     const on = entry?.status === status;
@@ -298,6 +298,7 @@ function card(movie, note) {
   const node = el("article", { class: "card" },
     el("button", { class: "open", onclick: () => openMovie(movie) },
       art(movie),
+      place ? el("span", { class: "place", title: `Место в подборке: ${place}` }, String(place)) : null,
       el("h3", {}, movie.title),
       el("small", {}, [movie.is_tv && "Сериал", movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ")),
       note ? el("small", { class: "note" }, note) : null,
@@ -310,7 +311,7 @@ function card(movie, note) {
       ? el("span", { class: `score ${scoreClass(entry.rating)}`, title: "Ваша оценка" }, String(entry.rating))
       : null,
   );
-  node.redraw = () => node.replaceWith(card(movie, note));
+  node.redraw = () => node.replaceWith(card(movie, note, place));
   return node;
 }
 
@@ -575,6 +576,49 @@ async function moviesPage(q, sortArg, kindArg, genreArg) {
   }, "Показать ещё");
   more.hidden = shown >= first.total;
   return [title, ...tabs, list, more];
+}
+
+const COLLECTIONS = {
+  "Лучшее за всё время": { "top-films": "Топ-100 фильмов", "top-series": "Топ-100 сериалов", "top-cartoons": "Топ-100 мультфильмов", "top-anime": "Топ-100 аниме" },
+  "По жанрам": { horror: "50 лучших ужасов", scifi: "50 лучших фантастических фильмов", comedy: "50 лучших комедий", thriller: "50 лучших триллеров" },
+  "По десятилетиям": { "80s": "50 лучших фильмов 80-х", "90s": "50 лучших фильмов 90-х", "2000s": "50 лучших фильмов 2000-х" },
+};
+
+async function collectionsPage() {
+  const covers = new Map((await api("/collections")).map((c) => [c.key, c.cover_url]));
+  return [pageTitle("Подборки"), ...Object.entries(COLLECTIONS).map(([group, items]) =>
+    el("section", {}, el("div", { class: "head" }, el("h2", {}, group)),
+      el("div", { class: "covers" }, Object.entries(items).map(([key, title]) =>
+        el("a", { class: "cover", href: `#/collections/${key}` },
+          art({ title }, "", false, covers.get(key)), el("h3", {}, title))))))];
+}
+
+function progress(movies) {
+  if (!state.user) {
+    return el("p", { class: "progress" }, el("button", { class: "link", onclick: () => openAuth() }, "Войдите"), " и отмечайте, что уже посмотрели.");
+  }
+  const seen = movies.filter((m) => state.list.get(m.id)?.status === "watched").length;
+  const node = el("div", { class: "progress" },
+    el("span", {}, `Просмотрено ${seen} из ${movies.length}`),
+    el("progress", { max: String(movies.length), value: String(seen), "aria-label": "Просмотрено" }),
+  );
+  node.redraw = () => node.replaceWith(progress(movies));
+  return node;
+}
+
+async function collectionPage(key) {
+  const back = el("a", { class: "link back", href: "#/collections" }, "Все подборки");
+  const title = Object.values(COLLECTIONS).find((items) => Object.hasOwn(items, key))?.[key];
+  if (!title) return [pageTitle("Такой подборки нет"), back];
+  const movies = await api(`/collections/${key}`);
+  if (!movies.length) return [pageTitle(title), back, empty("Пока не получилось собрать подборку. Попробуйте позже.")];
+  return [
+    pageTitle(title),
+    back,
+    progress(movies),
+    el("div", { class: "grid" }, movies.map((m, i) => card(m, null, i + 1))),
+    el("p", { class: "muted about" }, "Места зависят от оценки на TMDB и числа голосов."),
+  ];
 }
 
 function listPage(tab, sectionArg) {
@@ -864,9 +908,9 @@ async function render({ keepPlace = false } = {}) {
   const id = ++renderId;
   const [page = "", arg = "", arg2 = "", arg3 = ""] = location.hash.replace(/^#\/?/, "").split("/");
   renderAccount();
-  const section = { movies: Object.hasOwn(KINDS, arg2) ? arg2 : "movies", actors: "actors", actor: "actors" }[page];
+  const section = { movies: Object.hasOwn(KINDS, arg2) ? arg2 : "movies", actors: "actors", actor: "actors", collections: "collections" }[page];
   document.querySelectorAll("[data-nav]").forEach((a) => {
-    if (a.dataset.nav === section || (section && a.dataset.nav === "catalog")) a.setAttribute("aria-current", "page");
+    if (a.dataset.nav === section || (section && section !== "collections" && a.dataset.nav === "catalog")) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
 
@@ -876,6 +920,7 @@ async function render({ keepPlace = false } = {}) {
     const input = $("#search").q;
     if (document.activeElement !== input) input.value = q;
     if (page === "list") content = listPage(arg, arg2);
+    else if (page === "collections") content = arg ? await collectionPage(arg) : await collectionsPage();
     else if (page === "actors") content = await actorsPage(decodeURIComponent(arg));
     else if (page === "actor") content = await actorPage(arg);
     else if (page === "profile") content = profilePage();

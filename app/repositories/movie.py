@@ -16,6 +16,7 @@ from app.core.catalog import (
     MovieSort,
     min_votes_for_top,
 )
+from app.core.collections import AVERAGE_RATING, MovieCollection
 from app.models import Movie
 from app.schemas.movie import TmdbMovie
 
@@ -102,6 +103,19 @@ class MovieRepository:
             stmt.order_by(order, Movie.id).limit(limit).offset(offset)
         )
         return rows.all(), total or 0
+
+    async def best(self, collection: MovieCollection, limit: int) -> Sequence[Movie]:
+        votes, prior = Movie.tmdb_votes, collection.min_votes
+        score = (votes * Movie.tmdb_rating + prior * AVERAGE_RATING) / (votes + prior)
+        stmt = select(Movie).where(KIND_FILTERS[collection.kind], votes >= collection.min_votes)
+        if collection.genre:
+            genre_ids = [i for i in GENRE_IDS[collection.genre] if i]
+            stmt = stmt.where(Movie.genre_ids.overlap(genre_ids))
+        if collection.decade:
+            years = (collection.decade, collection.decade + 9)
+            stmt = stmt.where(Movie.release_year.between(*years))
+        rows = await self.session.scalars(stmt.order_by(score.desc(), Movie.id).limit(limit))
+        return rows.all()
 
     async def add(self, movie: Movie) -> Movie:
         self.session.add(movie)

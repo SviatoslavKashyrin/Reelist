@@ -107,6 +107,8 @@ uv run alembic upgrade head
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
 | GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `series`, `cartoon`, `anime`; `genre=` e.g. `comedy` |
 | GET | `/api/v1/movies/{id}` | One movie |
+| GET | `/api/v1/collections` | Collections with cover pictures |
+| GET | `/api/v1/collections/{key}` | Movies of a collection, best first, e.g. `top-films` |
 | GET | `/api/v1/movies/{id}/details` | Genres, director, cast, trailer |
 | GET | `/api/v1/actors?q=&page=` | Popular actors, or search by name |
 | GET | `/api/v1/actors/{id}` | An actor with the full filmography |

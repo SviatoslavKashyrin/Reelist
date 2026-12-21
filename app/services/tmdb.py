@@ -17,6 +17,7 @@ from app.core.catalog import (
     MovieSort,
     min_votes_for_top,
 )
+from app.core.collections import MovieCollection
 from app.schemas.actor import ActorDetails, ActorRead, TmdbRole
 from app.schemas.movie import TmdbMovie
 from app.schemas.movie_details import CastMember, MovieDetails
@@ -67,9 +68,25 @@ class TmdbClient:
     async def discover(
         self, kind: MovieKind, sort: MovieSort, genre: Genre | None = None, page: int = 1
     ) -> tuple[list[TmdbMovie], int]:
-        """One page of a catalog section, and how many titles the section has.
+        """One page of a catalog section, and how many titles the section has."""
+        return await self._discover_all(kind, sort, genre, page)
 
-        Cartoons and anime consist of movies and series, which TMDB only lists separately,
+    async def discover_best(self, collection: MovieCollection, page: int) -> list[TmdbMovie]:
+        """One page of candidates for a collection, by the plain TMDB rating."""
+        movies, _ = await self._discover_all(
+            collection.kind, MovieSort.TOP, collection.genre, page, collection
+        )
+        return movies
+
+    async def _discover_all(
+        self,
+        kind: MovieKind,
+        sort: MovieSort,
+        genre: Genre | None,
+        page: int,
+        collection: MovieCollection | None = None,
+    ) -> tuple[list[TmdbMovie], int]:
+        """Cartoons and anime consist of movies and series, which TMDB only lists separately,
         so for them a page holds one page of each.
         """
         sources = {MovieKind.FILM: [False], MovieKind.SERIES: [True]}.get(kind, [False, True])
@@ -79,7 +96,7 @@ class TmdbClient:
             genre_id = tv_genre if is_tv else movie_genre
             if genre and genre_id is None:
                 continue  # e.g. there are no horror series on TMDB, only movies
-            lists.append(self._discover(is_tv, kind, sort, genre, genre_id, page))
+            lists.append(self._discover(is_tv, kind, sort, genre, genre_id, page, collection))
         results = await asyncio.gather(*lists)
         return [m for movies, _ in results for m in movies], sum(total for _, total in results)
 
@@ -91,6 +108,7 @@ class TmdbClient:
         genre: Genre | None,
         genre_id: int | None,
         page: int,
+        collection: MovieCollection | None,
     ) -> tuple[list[TmdbMovie], int]:
         released = "first_air_date" if is_tv else "primary_release_date"
         params: dict[str, str | int] = {"page": page, "include_adult": "false"}
@@ -104,6 +122,11 @@ class TmdbClient:
                 params["vote_count.gte"] = min_votes_for_top(kind, genre)
             case _:
                 params["sort_by"] = "popularity.desc"
+        if collection:
+            params["vote_count.gte"] = collection.min_votes
+            if collection.decade:
+                params[f"{released}.gte"] = f"{collection.decade}-01-01"
+                params[f"{released}.lte"] = f"{collection.decade + 9}-12-31"
         genres = [genre_id] if genre_id else []
         if kind in (MovieKind.CARTOON, MovieKind.ANIME):
             genres.append(ANIMATION_GENRE)

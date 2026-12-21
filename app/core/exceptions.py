@@ -23,3 +23,7 @@ class ConflictError(AppError):
 
 class AuthError(AppError):
     status_code = 401
+
+
+class UnavailableError(AppError):
+    status_code = 503

@@ -50,7 +50,7 @@ class TmdbMovie(BaseModel):
     overview: str | None
     release_date: date | None
     release_year: int | None
-    poster_url: str
+    poster_url: str | None
     backdrop_url: str | None
     popularity: float
     tmdb_rating: float | None

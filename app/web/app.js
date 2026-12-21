@@ -209,7 +209,7 @@ function art(movie, className = "", label = true, image = movie.poster_url) {
 const tmdbScore = (movie) => (movie.tmdb_rating ? `TMDB ${movie.tmdb_rating.toFixed(1)}` : null);
 const scoreClass = (n) => (n >= 8 ? "good" : n <= 4 ? "bad" : "");
 
-function card(movie) {
+function card(movie, note) {
   const entry = state.list.get(movie.id);
   const watched = entry?.status === "watched";
   const label = !entry ? "Хочу посмотреть" : watched ? "Просмотрено" : "Убрать из «Хочу посмотреть»";
@@ -218,6 +218,7 @@ function card(movie) {
       art(movie),
       el("h3", {}, movie.title),
       el("small", {}, [movie.release_year, tmdbScore(movie)].filter(Boolean).join(", ")),
+      note ? el("small", { class: "note" }, note) : null,
     ),
     el("button", {
       class: `mark ${entry ? "on" : ""}`,
@@ -235,13 +236,13 @@ function card(movie) {
   );
 }
 
-const grid = (movies) => el("div", { class: "grid" }, movies.map(card));
+const grid = (movies) => el("div", { class: "grid" }, movies.map((m) => card(m)));
 
 function row(title, movies, href) {
   if (!movies.length) return null;
   return el("section", {},
     el("div", { class: "head" }, el("h2", {}, title), href ? el("a", { href }, "Смотреть все") : null),
-    el("div", { class: "row", "data-row": title }, movies.map(card)),
+    el("div", { class: "row", "data-row": title }, movies.map((m) => card(m))),
   );
 }
 
@@ -395,7 +396,7 @@ async function moviesPage(q, sortArg, kindArg) {
       more.disabled = true;
       try {
         const page = await findMovies({ q, sort, kind, limit: PAGE, offset: shown });
-        list.append(...page.items.map(card));
+        list.append(...page.items.map((m) => card(m)));
         shown += page.items.length;
         more.hidden = shown >= page.total || !page.items.length;
       } catch {
@@ -432,6 +433,88 @@ function listPage(tab) {
   ];
 }
 
+const actorCard = (actor) =>
+  el("a", { class: "card open", href: `#/actor/${actor.id}` },
+    art({ title: actor.name }, "", !actor.photo_url, actor.photo_url),
+    el("h3", {}, actor.name),
+    actor.original_name && actor.original_name !== actor.name ? el("small", {}, actor.original_name) : null,
+  );
+
+// The search text lives in the address, so "back" from an actor returns to the same results.
+async function actorsPage(query) {
+  const list = el("div", { class: "grid" });
+  const nothing = empty("Никого не нашлось. Попробуйте другое имя.");
+  const more = el("button", { class: "btn more" }, "Показать ещё");
+  let page = 1;
+  let request = 0;
+  const load = async (q, number) => {
+    const id = ++request;
+    more.disabled = true;
+    try {
+      const data = await api(`/actors?${new URLSearchParams({ ...(q && { q }), page: number })}`);
+      if (id !== request) return; // the text has changed meanwhile
+      const cards = data.items.map(actorCard);
+      if (number === 1) list.replaceChildren(...cards);
+      else list.append(...cards);
+      page = number;
+      more.hidden = !data.has_more;
+      nothing.hidden = list.childElementCount > 0;
+    } finally {
+      if (id === request) more.disabled = false;
+    }
+  };
+  const failed = () => toast("Не удалось загрузить. Попробуйте ещё раз.");
+  more.addEventListener("click", () => load(query, page + 1).catch(failed));
+  let timer;
+  const oninput = (event) => {
+    query = event.target.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!input.isConnected) return; // already on another page
+      history.replaceState(null, "", query ? `#/actors/${encodeURIComponent(query)}` : "#/actors");
+      load(query, 1).catch(failed);
+    }, 300);
+  };
+  const input = el("input", { class: "find", type: "search", value: query, maxlength: "100", placeholder: "Найти актёра", "aria-label": "Найти актёра", autocomplete: "off", oninput });
+  await load(query, 1);
+  return [pageTitle("Актёры"), input, nothing, list, more];
+}
+
+const longDate = (date) => new Date(date).toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" });
+
+async function actorPage(id) {
+  const actor = await api(`/actors/${encodeURIComponent(id)}`);
+  const movies = actor.roles.map((role) => role.movie);
+  const known = movies.filter((m) => m.tmdb_votes >= 100).sort((a, b) => b.tmdb_votes - a.tmdb_votes).slice(0, 12);
+  const facts = [
+    actor.birthday && `Дата рождения: ${longDate(actor.birthday)}`,
+    actor.deathday && `Дата смерти: ${longDate(actor.deathday)}`,
+    actor.place_of_birth && `Место рождения: ${actor.place_of_birth}`,
+  ].filter(Boolean);
+  const long = (actor.biography?.length ?? 0) > 600;
+  const bio = actor.biography ? el("p", { class: `bio ${long ? "short" : ""}` }, actor.biography) : null;
+  const expand = el("button", { class: "link", onclick: () => { bio.classList.remove("short"); expand.remove(); } }, "Читать полностью");
+  return [
+    el("div", { class: "person" },
+      art({ title: actor.name }, "", !actor.photo_url, actor.photo_url),
+      el("div", { class: "info" },
+        el("h1", {}, actor.name),
+        actor.original_name && actor.original_name !== actor.name ? el("p", { class: "muted" }, actor.original_name) : null,
+        facts.map((fact) => el("p", {}, fact)),
+        bio,
+        long ? expand : null,
+      ),
+    ),
+    movies.length > 12 ? row("Самые известные", known) : null,
+    el("section", {},
+      el("div", { class: "head" }, el("h2", {}, `Фильмография: ${movies.length}`)),
+      movies.length
+        ? el("div", { class: "grid" }, actor.roles.map((role) => card(role.movie, role.character)))
+        : empty("Фильмов с этим актёром не нашлось."),
+    ),
+  ];
+}
+
 const watchedMovies = () => [...state.list.values()].filter((e) => e.status === "watched");
 
 function signInFirst(title, text) {
@@ -450,7 +533,7 @@ function profilePage() {
   const watched = watchedMovies();
   const rated = watched.filter((e) => e.rating);
   const average = rated.reduce((sum, e) => sum + e.rating, 0) / rated.length;
-  const since = new Date(created_at).toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" });
+  const since = longDate(created_at);
   const recent = [...watched].sort((a, b) => b.watched_at.localeCompare(a.watched_at));
   const best = rated.filter((e) => e.rating >= 8).sort((a, b) => b.rating - a.rating);
   const movies = (entries) => entries.slice(0, 20).map((e) => e.movie);
@@ -531,8 +614,8 @@ function renderAccount() {
   const page = location.hash.split("/")[1];
   const link = (name, text) =>
     el("a", { href: `#/${name}`, "aria-current": page === name ? "page" : null }, text);
-  $("#account").replaceChildren(el("div", { class: "user" },
-    el("a", { class: "nick", href: "#/profile", title: "Мой профиль" }, username),
+  $("#account").replaceChildren(el("div", { class: "drop" },
+    el("a", { class: "drop-top", href: "#/profile", title: "Мой профиль" }, username),
     el("div", { class: "menu" }, el("div", { class: "menu-in" },
       link("list", "Мой список"),
       link("settings", "Настройки"),
@@ -545,8 +628,9 @@ async function render({ keepPlace = false } = {}) {
   const id = ++renderId;
   const [page = "", arg = "", arg2 = ""] = location.hash.replace(/^#\/?/, "").split("/");
   renderAccount();
+  const section = { movies: "movies", actors: "actors", actor: "actors" }[page];
   document.querySelectorAll("[data-nav]").forEach((a) => {
-    if (a.dataset.nav === page) a.setAttribute("aria-current", "page");
+    if (a.dataset.nav === section || (section && a.dataset.nav === "catalog")) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   });
 
@@ -556,13 +640,15 @@ async function render({ keepPlace = false } = {}) {
     const input = $("#search").q;
     if (document.activeElement !== input) input.value = q;
     if (page === "list") content = listPage(arg);
+    else if (page === "actors") content = await actorsPage(decodeURIComponent(arg));
+    else if (page === "actor") content = await actorPage(arg);
     else if (page === "profile") content = profilePage();
     else if (page === "settings") content = settingsPage();
     else if (page === "movies" || q) content = await moviesPage(q, page === "movies" ? arg : "", arg2);
     else content = await homePage();
   } catch {
     const retry = el("button", { class: "btn", onclick: () => render() }, "Повторить");
-    content = [pageTitle("Не удалось загрузить фильмы"), empty("Проверьте, что сервер запущен.", retry)];
+    content = [pageTitle("Не удалось загрузить страницу"), empty("Попробуйте ещё раз немного позже.", retry)];
   }
   if (id !== renderId) return; // a newer page was requested meanwhile
 
@@ -576,6 +662,20 @@ async function render({ keepPlace = false } = {}) {
 }
 
 /* ---------- start ---------- */
+
+const catalog = $("#catalog");
+catalog.addEventListener("click", (event) => {
+  const onButton = event.target.closest(".drop-top");
+  // Without a mouse there is no hover: the first tap only opens the menu.
+  if (onButton && matchMedia("(hover: none)").matches) {
+    event.preventDefault();
+    catalog.classList.remove("closed");
+  } else {
+    catalog.classList.add("closed");
+    document.activeElement.blur();
+  }
+});
+catalog.addEventListener("pointerleave", () => catalog.classList.remove("closed"));
 
 let searchTimer;
 function goSearch() {

@@ -10,6 +10,7 @@ from app.models import Movie
 from app.schemas.movie import MovieKind, MovieSort, TmdbMovie
 
 MIN_VOTES_FOR_TOP = 1000
+MIN_VOTES_FOR_NEW = 5  # filmographies bring in many movies nobody has heard of
 
 
 class MovieRepository:
@@ -24,6 +25,10 @@ class MovieRepository:
 
     async def without_tmdb_id(self) -> Sequence[Movie]:
         return (await self.session.scalars(select(Movie).where(Movie.tmdb_id.is_(None)))).all()
+
+    async def by_tmdb_ids(self, tmdb_ids: Collection[int]) -> dict[int, Movie]:
+        rows = await self.session.scalars(select(Movie).where(Movie.tmdb_id.in_(tmdb_ids)))
+        return {movie.tmdb_id: movie for movie in rows if movie.tmdb_id is not None}
 
     async def tmdb_ids_without_kind(self) -> Sequence[int]:
         stmt = select(Movie.tmdb_id).where(Movie.is_animation.is_(None))
@@ -59,7 +64,9 @@ class MovieRepository:
             case MovieSort.POPULAR:
                 order = Movie.popularity.desc().nulls_last()
             case MovieSort.NEW:
-                stmt = stmt.where(Movie.release_date <= date.today())
+                stmt = stmt.where(
+                    Movie.release_date <= date.today(), Movie.tmdb_votes >= MIN_VOTES_FOR_NEW
+                )
                 order = Movie.release_date.desc()
             case MovieSort.TOP:
                 stmt = stmt.where(Movie.tmdb_votes >= MIN_VOTES_FOR_TOP)

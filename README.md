@@ -100,6 +100,8 @@ uv run alembic upgrade head
 | DELETE | `/api/v1/users/me/movies/{movie_id}` | Remove from my list |
 | GET | `/api/v1/movies?q=&sort=&kind=` | Search; sort: `title`, `popular`, `new`, `top`; kind: `film`, `cartoon` |
 | GET | `/api/v1/movies/{id}` | One movie |
+| GET | `/api/v1/actors?q=&page=` | Popular actors, or search by name |
+| GET | `/api/v1/actors/{id}` | An actor with the full filmography |
 | POST | `/api/v1/movies` | Add a movie to the catalog |
 
 ## Roadmap

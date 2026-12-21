@@ -13,6 +13,7 @@ from app.models import User
 from app.repositories.movie import MovieRepository
 from app.repositories.user import UserRepository
 from app.repositories.user_movie import UserMovieRepository
+from app.services.actor import ActorService
 from app.services.auth import AuthService
 from app.services.movie import MovieService
 from app.services.tmdb import TmdbClient
@@ -32,10 +33,15 @@ def get_tmdb_client() -> TmdbClient | None:
     return TmdbClient(settings.tmdb_api_key) if settings.tmdb_api_key else None
 
 
-def get_movie_service(
-    session: SessionDep, tmdb: Annotated[TmdbClient | None, Depends(get_tmdb_client)]
-) -> MovieService:
+TmdbDep = Annotated[TmdbClient | None, Depends(get_tmdb_client)]
+
+
+def get_movie_service(session: SessionDep, tmdb: TmdbDep) -> MovieService:
     return MovieService(MovieRepository(session), tmdb)
+
+
+def get_actor_service(session: SessionDep, tmdb: TmdbDep) -> ActorService:
+    return ActorService(MovieRepository(session), tmdb)
 
 
 def get_user_movie_service(session: SessionDep) -> UserMovieService:
@@ -61,5 +67,6 @@ async def get_current_user(
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 MovieServiceDep = Annotated[MovieService, Depends(get_movie_service)]
+ActorServiceDep = Annotated[ActorService, Depends(get_actor_service)]
 UserMovieServiceDep = Annotated[UserMovieService, Depends(get_user_movie_service)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
